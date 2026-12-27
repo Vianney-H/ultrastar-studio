@@ -15,9 +15,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /opt/ultrastar-studio
 
 # Install uv and UltraSinger (CPU build by default from pyproject.toml)
+# Pin numpy<2.1 so wheels do not require x86-64-v2 on virtualized kvm64 CPUs
 RUN pip install --no-cache-dir uv && \
     git clone --depth 1 https://github.com/rakuri255/UltraSinger.git /opt/ultrasinger && \
-    uv pip install --system -e /opt/ultrasinger
+    uv pip install --system -e /opt/ultrasinger && \
+    uv pip install --system "numpy<2.1"
 
 COPY requirements.txt .
 RUN uv pip install --system -r requirements.txt
