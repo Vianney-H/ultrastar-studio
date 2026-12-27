@@ -29,11 +29,13 @@ function formatHumanDuration(ms) {
 }
 
 function formatJobTiming(job) {
-  const createdMs = Date.parse(job.created_at);
-  if (Number.isNaN(createdMs)) return "";
+  if (job.status === "queued") return "En attente dans la file";
+  const startRaw = job.started_at || job.created_at;
+  const startMs = Date.parse(startRaw);
+  if (Number.isNaN(startMs)) return "";
   const isFinished = job.status === "ready" || job.status === "failed";
   const endMs = isFinished && job.updated_at ? Date.parse(job.updated_at) : Date.now();
-  const elapsedMs = Math.max(0, endMs - createdMs);
+  const elapsedMs = Math.max(0, endMs - startMs);
   const parts = [`Écoulé : ${formatHumanDuration(elapsedMs)}`];
 
   if (!isFinished) {
@@ -160,6 +162,27 @@ async function refreshStaging() {
     }
 
     container.innerHTML = "";
+    const readyCount = jobs.filter((j) => j.status === "ready").length;
+    if (readyCount >= 2) {
+      const bar = document.createElement("div");
+      bar.className = "card";
+      bar.style.display = "flex";
+      bar.style.justifyContent = "space-between";
+      bar.style.alignItems = "center";
+      bar.style.gap = "0.75rem";
+      bar.style.flexWrap = "wrap";
+      bar.innerHTML = `
+        <span class="muted"><strong>${readyCount}</strong> chansons prêtes à être déplacées</span>
+        <button class="success" type="button" id="promote-all-btn">Tout déplacer vers la bibliothèque (${readyCount})</button>
+      `;
+      bar.querySelector("#promote-all-btn").addEventListener("click", async () => {
+        const r = await fetch("/api/jobs/promote-ready", { method: "POST" });
+        if (r.ok) {
+          await Promise.all([refreshStaging(), refreshLibrary(true)]);
+        }
+      });
+      container.appendChild(bar);
+    }
     jobs.forEach((job) => {
       const card = document.createElement("div");
       card.className = "card";

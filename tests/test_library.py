@@ -36,11 +36,14 @@ def test_promote_staging_to_library(tmp_path: Path) -> None:
     (job_dir / "process.log").write_text("ok", encoding="utf-8")
     (job_dir / "song.txt").write_text("#TITLE:Demo\n", encoding="utf-8")
     (job_dir / "song.mp3").write_bytes(b"data")
+    (job_dir / "cache").mkdir()
+    (job_dir / "cache" / "stem.wav").write_bytes(b"temp")
 
     dest = promote_staging_to_library(job_dir, "Artist - Demo", library)
     assert dest.exists()
     assert (dest / "song.txt").exists()
     assert (dest / "song.mp3").exists()
+    assert not (dest / "cache").exists()
     assert not (dest / "status.json").exists()
     assert not job_dir.exists()
 

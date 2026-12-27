@@ -157,6 +157,7 @@ class JobManager:
             job.progress = 0
             job.step_label = "Relancé dans la file d'attente"
             job.error = None
+            job.started_at = None
             self._write_job(job_dir, job)
         self._queue.put(job_id)
         return job
@@ -209,6 +210,9 @@ class JobManager:
             if not found:
                 continue
             job, job_dir = found
+            with self._lock:
+                job.started_at = datetime.now(timezone.utc).isoformat()
+                self._write_job(job_dir, job)
             try:
                 processor = get_processor(job.driver)
                 processor.process(

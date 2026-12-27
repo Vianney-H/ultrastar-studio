@@ -91,6 +91,26 @@ async def api_create_job(req: CreateJobRequest) -> JobRecord:
     return job_manager.create_job(req)
 
 
+@app.post("/api/jobs/promote-ready")
+async def api_promote_all_ready() -> dict[str, object]:
+    promoted: list[str] = []
+    for job in job_manager.list_jobs():
+        if job.status != JobStatus.READY:
+            continue
+        found = job_manager.get_job(job.id)
+        if not found:
+            continue
+        _, job_dir = found
+        target_name = job_manager.get_target_library_name(job)
+        dest = promote_staging_to_library(job_dir, target_name)
+        try:
+            update_library_song_metadata(dest, title=job.title, artist=job.artist)
+        except FileNotFoundError:
+            pass
+        promoted.append(dest.name)
+    return {"status": "promoted", "count": len(promoted), "folders": promoted}
+
+
 @app.post("/api/jobs/{job_id}/promote")
 async def api_promote_job(job_id: str, folder_name: str | None = None) -> dict[str, str]:
     found = job_manager.get_job(job_id)
