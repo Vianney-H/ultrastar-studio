@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     port: int = 8080
     gotify_url: str = ""
     gotify_token: str = ""
+    modal_endpoint_url: str = ""
+    modal_auth_token: str = ""
 
 
 settings = Settings()

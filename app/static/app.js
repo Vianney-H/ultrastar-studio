@@ -77,10 +77,31 @@ document.getElementById("search-form").addEventListener("submit", async (e) => {
   if (!q) return;
   const statusEl = document.getElementById("search-status");
   const dupEl = document.getElementById("search-duplicates");
+  const usdbEl = document.getElementById("search-usdb");
   const resultsEl = document.getElementById("search-results");
   statusEl.textContent = "Recherche YouTube en cours...";
   dupEl.innerHTML = "";
+  usdbEl.innerHTML = "";
   resultsEl.innerHTML = "";
+
+  fetch(`/api/usdb/check?q=${encodeURIComponent(q)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((usdb) => {
+      if (!usdb || !usdb.search_url) return;
+      const matchesHtml =
+        usdb.matches && usdb.matches.length
+          ? ` — <strong>${usdb.matches.length} résultat(s) trouvé(s)</strong> : ` +
+            usdb.matches
+              .slice(0, 3)
+              .map(
+                (m) =>
+                  `<a href="${escapeHtml(m.url)}" target="_blank" rel="noopener" style="color:var(--accent);">${escapeHtml(m.label)}</a>`
+              )
+              .join(", ")
+          : "";
+      usdbEl.innerHTML = `<div class="muted" style="margin-top:0.45rem;">USDB : <a href="${escapeHtml(usdb.search_url)}" target="_blank" rel="noopener" style="color:var(--accent);">Vérifier sur usdb.animux.de</a>${matchesHtml}</div>`;
+    })
+    .catch(() => {});
 
   const tokens = q
     .toLowerCase()

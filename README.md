@@ -23,5 +23,6 @@ Utilisez ensuite `compose.yaml` dans Portainer en renseignant `GITHUB_OWNER`, `H
 
 ## Évolutivité (drivers)
 
-Le traitement est isolé derrière l'interface `SongProcessor` (`app/services/processors/base.py`).
-Le driver par défaut est `ultrasinger_local` (`PROCESSOR_DRIVER=ultrasinger_local`), ce qui permet d'ajouter ultérieurement des drivers cloud (ex. Modal, Google Cloud, Groq) sans modifier l'API ni l'IHM.
+Le traitement est isolé derrière l'interface `SongProcessor` (`app/services/processors/base.py`) :
+- `ultrasinger_local` (défaut) : exécution 100 % locale sur CPU/GPU.
+- `modal_gpu` : déport serverless sur GPU T4 via **Modal.com** (`modal deploy modal_worker.py`, puis renseigner `PROCESSOR_DRIVER=modal_gpu` et `MODAL_ENDPOINT_URL`).

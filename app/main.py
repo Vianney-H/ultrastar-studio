@@ -21,6 +21,7 @@ from app.services.library import (
     promote_staging_to_library,
     update_library_song_metadata,
 )
+from app.services.usdb import check_usdb
 from app.services.worker import JobManager
 from app.services.youtube import search_youtube
 
@@ -79,6 +80,11 @@ async def api_search(q: str = Query(..., min_length=1)) -> list[YouTubeSearchRes
         return await search_youtube(q, max_results=5)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"YouTube search failed: {exc}") from exc
+
+
+@app.get("/api/usdb/check")
+async def api_usdb_check(q: str = Query(..., min_length=1)) -> dict[str, object]:
+    return await check_usdb(q)
 
 
 @app.get("/api/jobs", response_model=list[JobRecord])
