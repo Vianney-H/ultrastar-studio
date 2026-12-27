@@ -18,6 +18,35 @@ function formatDuration(seconds) {
   return `${m}:${s}`;
 }
 
+function formatHumanDuration(ms) {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+
+function formatJobTiming(job) {
+  const createdMs = Date.parse(job.created_at);
+  if (Number.isNaN(createdMs)) return "";
+  const isFinished = job.status === "ready" || job.status === "failed";
+  const endMs = isFinished && job.updated_at ? Date.parse(job.updated_at) : Date.now();
+  const elapsedMs = Math.max(0, endMs - createdMs);
+  const parts = [`Écoulé : ${formatHumanDuration(elapsedMs)}`];
+
+  if (!isFinished) {
+    if (job.progress >= 15 && job.progress < 100 && elapsedMs > 5000) {
+      const etaMs = elapsedMs * ((100 - job.progress) / job.progress);
+      parts.push(`Restant estimé : ~${formatHumanDuration(etaMs)}`);
+    } else {
+      parts.push("Restant estimé : calcul...");
+    }
+  }
+  return parts.join(" • ");
+}
+
 function escapeHtml(str) {
   return String(str ?? "")
     .replaceAll("&", "&amp;")
@@ -138,6 +167,7 @@ async function refreshStaging() {
         </div>
         <div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>
         <div class="muted">${escapeHtml(job.step_label)}</div>
+        <div class="muted" style="font-size:0.8rem; margin-top:0.2rem;">${escapeHtml(formatJobTiming(job))}</div>
         ${job.last_log_line ? `<div class="log-line" title="${escapeHtml(job.last_log_line)}">${escapeHtml(job.last_log_line)}</div>` : ""}
         ${job.error ? `<div class="status-failed" style="margin-top:0.5rem;">${escapeHtml(job.error)}</div>` : ""}
         ${
