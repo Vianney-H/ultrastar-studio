@@ -26,8 +26,7 @@ class UltraSingerLocalProcessor(SongProcessor):
                 f"UltraSinger entrypoint not found under {settings.ultrasinger_dir}"
             )
 
-        cmd = [
-            sys.executable,
+        ultrasinger_args = [
             str(entrypoint),
             "-i",
             youtube_url,
@@ -37,7 +36,17 @@ class UltraSingerLocalProcessor(SongProcessor):
             settings.whisper_model,
         ]
         if settings.force_cpu:
-            cmd.append("--force_cpu")
+            ultrasinger_args.append("--force_cpu")
+
+        # Disable MKLDNN/oneDNN when running on CPU so virtualized kvm64 CPUs
+        # do not crash in F.conv1d with "RuntimeError: could not create a primitive".
+        bootstrap = (
+            "import runpy, sys, torch; "
+            "torch.backends.mkldnn.enabled = False; "
+            f"sys.argv = {ultrasinger_args!r}; "
+            f"runpy.run_path({str(entrypoint)!r}, run_name='__main__')"
+        )
+        cmd = [sys.executable, "-c", bootstrap]
 
         log_path = output_dir / "process.log"
         on_progress(JobStatus.DOWNLOADING, 10, "Téléchargement depuis YouTube")
