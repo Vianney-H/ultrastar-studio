@@ -104,6 +104,10 @@ async def api_promote_job(job_id: str, folder_name: str | None = None) -> dict[s
         )
     target_name = folder_name or job_manager.get_target_library_name(job)
     dest = promote_staging_to_library(job_dir, target_name)
+    try:
+        update_library_song_metadata(dest, title=job.title, artist=job.artist)
+    except FileNotFoundError:
+        pass
     return {"status": "promoted", "library_folder": dest.name}
 
 

@@ -9,6 +9,7 @@ from pathlib import Path
 from app.config import settings
 from app.models import CreateJobRequest, JobRecord, JobStatus
 from app.services.library import sanitize_folder_name
+from app.services.metadata import clean_youtube_metadata
 from app.services.notify import send_gotify
 from app.services.processors.registry import get_processor
 
@@ -90,8 +91,10 @@ class JobManager:
 
     def create_job(self, req: CreateJobRequest) -> JobRecord:
         job_id = uuid.uuid4().hex[:8]
-        display_title = req.title or req.query
-        folder_name = f"{job_id}_{_slugify(display_title)}"
+        clean_artist, clean_title = clean_youtube_metadata(
+            req.title or req.query, req.artist
+        )
+        folder_name = f"{job_id}_{_slugify(f'{clean_artist}-{clean_title}')}"
         job_dir = self.staging_dir / folder_name
         job_dir.mkdir(parents=True, exist_ok=True)
 
@@ -100,8 +103,8 @@ class JobManager:
             folder_name=folder_name,
             query=req.query,
             youtube_url=req.youtube_url,
-            title=display_title,
-            artist=req.artist,
+            title=clean_title,
+            artist=clean_artist,
             driver=settings.processor_driver,
         )
         self._write_job(job_dir, job)

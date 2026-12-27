@@ -2,6 +2,7 @@ from pathlib import Path
 
 from app.models import CreateJobRequest, JobStatus
 from app.services.library import list_library_songs, parse_ultrastar_headers, promote_staging_to_library
+from app.services.metadata import clean_youtube_metadata
 from app.services.worker import JobManager
 
 
@@ -61,3 +62,17 @@ def test_job_manager_creates_and_deletes_status(tmp_path: Path) -> None:
     assert (tmp_path / job.folder_name / "status.json").exists()
     assert mgr.delete_job(job.id) is True
     assert mgr.list_jobs() == []
+
+
+def test_clean_youtube_metadata() -> None:
+    artist, title = clean_youtube_metadata(
+        "OrelSan - La Terre est Ronde [VIDÉO OFFICIELLE]", "orelsan"
+    )
+    assert artist == "OrelSan"
+    assert title == "La Terre est Ronde"
+
+    artist2, title2 = clean_youtube_metadata(
+        "Pierre Garnier - Ceux qu'on était (Clip officiel)", "Pierre Garnier Officiel"
+    )
+    assert artist2 == "Pierre Garnier"
+    assert title2 == "Ceux qu'on était"
