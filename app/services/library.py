@@ -1,0 +1,116 @@
+import re
+import shutil
+from pathlib import Path
+
+from app.config import settings
+from app.models import LibrarySong
+
+HEADER_PATTERN = re.compile(r"^#([A-Z0-9_]+):(.*)$")
+
+
+def sanitize_folder_name(name: str) -> str:
+    """Make a filesystem-safe folder name."""
+    cleaned = re.sub(r'[<>:"/\\|?*]+', "", name).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned[:100] or "Untitled Song"
+
+
+def parse_ultrastar_headers(txt_path: Path) -> dict[str, str]:
+    """Parse #KEY:VALUE headers from an UltraStar .txt file."""
+    headers: dict[str, str] = {}
+    try:
+        with txt_path.open("r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                stripped = line.strip()
+                if not stripped.startswith("#"):
+                    if stripped:
+                        break
+                    continue
+                match = HEADER_PATTERN.match(stripped)
+                if match:
+                    headers[match.group(1).upper()] = match.group(2).strip()
+    except OSError:
+        pass
+    return headers
+
+
+def _find_song_dir(root: Path) -> Path:
+    """UltraSinger sometimes nests output in a subfolder; locate the folder containing .txt."""
+    if any(root.glob("*.txt")):
+        return root
+    for child in sorted(root.iterdir()):
+        if child.is_dir() and any(child.glob("*.txt")):
+            return child
+    return root
+
+
+def list_library_songs(library_dir: Path | None = None) -> list[LibrarySong]:
+    """Scan the UltraStar library directory and return song metadata."""
+    base = library_dir or settings.library_dir
+    base.mkdir(parents=True, exist_ok=True)
+    songs: list[LibrarySong] = []
+
+    for entry in sorted(base.iterdir(), key=lambda p: p.name.lower()):
+        if not entry.is_dir():
+            continue
+        files = sorted(f.name for f in entry.iterdir() if f.is_file())
+        txt_files = [f for f in entry.iterdir() if f.is_file() and f.suffix.lower() == ".txt"]
+        headers = parse_ultrastar_headers(txt_files[0]) if txt_files else {}
+
+        audio_file = headers.get("MP3")
+        if not audio_file or not (entry / audio_file).exists():
+            audio_file = next(
+                (f for f in files if Path(f).suffix.lower() in {".mp3", ".ogg", ".wav", ".m4a"}),
+                None,
+            )
+
+        video_file = headers.get("VIDEO")
+        if not video_file or not (entry / video_file).exists():
+            video_file = next(
+                (f for f in files if Path(f).suffix.lower() in {".mp4", ".webm", ".mkv"}),
+                None,
+            )
+
+        songs.append(
+            LibrarySong(
+                folder_name=entry.name,
+                title=headers.get("TITLE") or entry.name,
+                artist=headers.get("ARTIST") or "Artiste inconnu",
+                language=headers.get("LANGUAGE"),
+                bpm=headers.get("BPM"),
+                year=headers.get("YEAR"),
+                genre=headers.get("GENRE"),
+                txt_file=txt_files[0].name if txt_files else None,
+                audio_file=audio_file,
+                video_file=video_file,
+                files=files,
+            )
+        )
+    return songs
+
+
+def promote_staging_to_library(
+    staging_folder: Path,
+    target_name: str,
+    library_dir: Path | None = None,
+) -> Path:
+    """Move a completed song package from staging into the main UltraStar library."""
+    base = library_dir or settings.library_dir
+    base.mkdir(parents=True, exist_ok=True)
+
+    source_dir = _find_song_dir(staging_folder)
+    safe_name = sanitize_folder_name(target_name)
+    dest = base / safe_name
+    counter = 2
+    while dest.exists():
+        dest = base / f"{safe_name} ({counter})"
+        counter += 1
+
+    dest.mkdir(parents=True, exist_ok=True)
+    for item in source_dir.iterdir():
+        if item.name in {"status.json", "process.log"}:
+            continue
+        shutil.move(str(item), str(dest / item.name))
+
+    shutil.rmtree(staging_folder, ignore_errors=True)
+    return dest

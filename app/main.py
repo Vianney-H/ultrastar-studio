@@ -1,0 +1,121 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.config import settings
+from app.models import CreateJobRequest, JobRecord, JobStatus, LibrarySong, YouTubeSearchResult
+from app.services.library import list_library_songs, promote_staging_to_library
+from app.services.worker import JobManager
+from app.services.youtube import search_youtube
+
+STATIC_DIR = Path(__file__).parent / "static"
+job_manager = JobManager()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    settings.staging_dir.mkdir(parents=True, exist_ok=True)
+    settings.library_dir.mkdir(parents=True, exist_ok=True)
+    job_manager.start()
+    yield
+    job_manager.stop()
+
+
+app = FastAPI(title="UltraStar Studio", version="0.1.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def _safe_resolve(base: Path, rel_path: str) -> Path:
+    resolved_base = base.resolve()
+    target = (resolved_base / rel_path).resolve()
+    if resolved_base not in target.parents and target != resolved_base:
+        raise HTTPException(status_code=400, detail="Invalid file path")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return target
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok", "driver": settings.processor_driver}
+
+
+@app.get("/api/search", response_model=list[YouTubeSearchResult])
+async def api_search(q: str = Query(..., min_length=1)) -> list[YouTubeSearchResult]:
+    try:
+        return await search_youtube(q, max_results=5)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"YouTube search failed: {exc}") from exc
+
+
+@app.get("/api/jobs", response_model=list[JobRecord])
+async def api_list_jobs() -> list[JobRecord]:
+    return job_manager.list_jobs()
+
+
+@app.post("/api/jobs", response_model=JobRecord, status_code=201)
+async def api_create_job(req: CreateJobRequest) -> JobRecord:
+    return job_manager.create_job(req)
+
+
+@app.post("/api/jobs/{job_id}/promote")
+async def api_promote_job(job_id: str, folder_name: str | None = None) -> dict[str, str]:
+    found = job_manager.get_job(job_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job, job_dir = found
+    if job.status != JobStatus.READY:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Job is not ready yet (current status: {job.status.value})",
+        )
+    target_name = folder_name or job_manager.get_target_library_name(job)
+    dest = promote_staging_to_library(job_dir, target_name)
+    return {"status": "promoted", "library_folder": dest.name}
+
+
+@app.delete("/api/jobs/{job_id}")
+async def api_delete_job(job_id: str) -> dict[str, str]:
+    if not job_manager.delete_job(job_id):
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"status": "deleted"}
+
+
+@app.get("/api/jobs/{job_id}/files/{file_path:path}")
+async def api_job_file(job_id: str, file_path: str) -> FileResponse:
+    found = job_manager.get_job(job_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Job not found")
+    _, job_dir = found
+    target = _safe_resolve(job_dir, file_path)
+    return FileResponse(target)
+
+
+@app.get("/api/library", response_model=list[LibrarySong])
+async def api_list_library() -> list[LibrarySong]:
+    return list_library_songs()
+
+
+@app.get("/api/library/{folder_name}/files/{file_path:path}")
+async def api_library_file(folder_name: str, file_path: str) -> FileResponse:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    target = _safe_resolve(song_dir, file_path)
+    return FileResponse(target)
+
+
+def _safe_resolve_dir(base: Path, name: str) -> Path:
+    resolved_base = base.resolve()
+    target = (resolved_base / name).resolve()
+    if resolved_base not in target.parents:
+        raise HTTPException(status_code=400, detail="Invalid folder name")
+    if not target.is_dir():
+        raise HTTPException(status_code=404, detail="Song folder not found")
+    return target

@@ -1,0 +1,65 @@
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Optional
+from pydantic import BaseModel, Field
+
+
+class JobStatus(str, Enum):
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"
+    SEPARATING = "separating"
+    TRANSCRIBING = "transcribing"
+    PITCHING = "pitching"
+    READY = "ready"
+    FAILED = "failed"
+
+
+class YouTubeSearchResult(BaseModel):
+    id: str
+    title: str
+    channel: Optional[str] = None
+    duration_seconds: Optional[int] = None
+    thumbnail: Optional[str] = None
+    url: str
+
+
+class CreateJobRequest(BaseModel):
+    query: str = Field(..., min_length=1, description="Original song query")
+    youtube_url: str = Field(..., min_length=5, description="Selected YouTube URL")
+    title: Optional[str] = None
+    artist: Optional[str] = None
+
+
+class JobRecord(BaseModel):
+    id: str
+    folder_name: str
+    query: str
+    youtube_url: str
+    title: str
+    artist: Optional[str] = None
+    status: JobStatus = JobStatus.QUEUED
+    progress: int = 0
+    step_label: str = "En attente dans la file"
+    driver: str = "ultrasinger_local"
+    error: Optional[str] = None
+    files: list[str] = Field(default_factory=list)
+    created_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    updated_at: str = Field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+
+
+class LibrarySong(BaseModel):
+    folder_name: str
+    title: str
+    artist: str
+    language: Optional[str] = None
+    bpm: Optional[str] = None
+    year: Optional[str] = None
+    genre: Optional[str] = None
+    txt_file: Optional[str] = None
+    audio_file: Optional[str] = None
+    video_file: Optional[str] = None
+    files: list[str] = Field(default_factory=list)

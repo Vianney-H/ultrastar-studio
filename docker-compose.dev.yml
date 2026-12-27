@@ -1,0 +1,6 @@
+services:
+  ultrastar-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ultrastar-studio:dev

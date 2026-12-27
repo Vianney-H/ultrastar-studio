@@ -1,0 +1,19 @@
+from pathlib import Path
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    staging_dir: Path = Path("/data/staging")
+    library_dir: Path = Path("/data/library")
+    ultrasinger_dir: Path = Path("/opt/ultrasinger")
+    processor_driver: str = "ultrasinger_local"
+    whisper_model: str = "small"
+    force_cpu: bool = True
+    port: int = 8080
+
+
+settings = Settings()
