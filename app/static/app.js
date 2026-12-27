@@ -92,6 +92,12 @@ async function createJob(query, item) {
 }
 
 async function refreshStaging() {
+  // Don't re-render if user is actively typing in a rename input or playing media
+  const active = document.activeElement;
+  if (active && active.closest("#staging-list") && active.tagName === "INPUT") {
+    return;
+  }
+
   try {
     const res = await fetch("/api/jobs");
     const jobs = await res.json();
@@ -111,6 +117,9 @@ async function refreshStaging() {
         job.status === "ready" ? "status-ready" : job.status === "failed" ? "status-failed" : "";
       const txtFile = job.files.find((f) => f.toLowerCase().endsWith(".txt"));
       const coverFile = job.files.find((f) => /\.(jpg|jpeg|png|webp)$/i.test(f));
+      const audioFile = job.files.find((f) => /\.(mp3|ogg|wav|m4a|opus)$/i.test(f));
+      const videoFile = job.files.find((f) => /\.(mp4|webm|mkv)$/i.test(f));
+      const defaultTarget = job.artist ? `${job.artist} - ${job.title}` : job.title;
 
       const thumbHtml = coverFile
         ? `<img class="mini-thumb" src="/api/jobs/${job.id}/files/${encodePath(coverFile)}" alt="" loading="lazy" />`
@@ -129,12 +138,29 @@ async function refreshStaging() {
         </div>
         <div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>
         <div class="muted">${escapeHtml(job.step_label)}</div>
+        ${job.last_log_line ? `<div class="log-line" title="${escapeHtml(job.last_log_line)}">${escapeHtml(job.last_log_line)}</div>` : ""}
         ${job.error ? `<div class="status-failed" style="margin-top:0.5rem;">${escapeHtml(job.error)}</div>` : ""}
+        ${
+          job.status === "ready" && (audioFile || videoFile)
+            ? `<div class="media-box">
+                ${audioFile ? `<audio controls preload="none" src="/api/jobs/${job.id}/files/${encodePath(audioFile)}"></audio>` : ""}
+                ${videoFile ? `<details style="margin-top:0.4rem;"><summary class="muted" style="cursor:pointer;">Aperçu vidéo</summary><video controls preload="none" style="margin-top:0.4rem;" src="/api/jobs/${job.id}/files/${encodePath(videoFile)}"></video></details>` : ""}
+              </div>`
+            : ""
+        }
+        ${
+          job.status === "ready"
+            ? `<div class="promote-row">
+                <input type="text" data-role="target-name" value="${escapeHtml(defaultTarget)}" placeholder="Nom du dossier cible (Artiste - Titre)" />
+                <button class="success" data-action="promote" type="button">Déplacer vers la bibliothèque</button>
+              </div>`
+            : ""
+        }
         <div class="actions">
-          ${job.status === "ready" ? `<button class="success" data-action="promote">Déplacer vers la bibliothèque</button>` : ""}
-          ${txtFile ? `<button class="secondary" data-action="preview-txt">Aperçu .txt</button>` : ""}
-          ${job.files.includes("process.log") ? `<button class="secondary" data-action="preview-log">Voir log</button>` : ""}
-          <button class="danger" data-action="delete">Supprimer</button>
+          ${job.status === "failed" ? `<button class="primary" data-action="retry" type="button">Relancer</button>` : ""}
+          ${txtFile ? `<button class="secondary" data-action="preview-txt" type="button">Aperçu .txt</button>` : ""}
+          ${job.files.includes("process.log") ? `<button class="secondary" data-action="preview-log" type="button">Voir log</button>` : ""}
+          <button class="danger" data-action="delete" type="button">Supprimer</button>
         </div>
         <div class="preview-area"></div>
       `;
@@ -142,10 +168,20 @@ async function refreshStaging() {
       const promoteBtn = card.querySelector('[data-action="promote"]');
       if (promoteBtn) {
         promoteBtn.addEventListener("click", async () => {
-          const r = await fetch(`/api/jobs/${job.id}/promote`, { method: "POST" });
+          const targetName = card.querySelector('[data-role="target-name"]').value.trim();
+          const qs = targetName ? `?folder_name=${encodeURIComponent(targetName)}` : "";
+          const r = await fetch(`/api/jobs/${job.id}/promote${qs}`, { method: "POST" });
           if (r.ok) {
             await Promise.all([refreshStaging(), refreshLibrary(true)]);
           }
+        });
+      }
+
+      const retryBtn = card.querySelector('[data-action="retry"]');
+      if (retryBtn) {
+        retryBtn.addEventListener("click", async () => {
+          await fetch(`/api/jobs/${job.id}/retry`, { method: "POST" });
+          await refreshStaging();
         });
       }
 
@@ -204,7 +240,9 @@ async function refreshLibrary(force = false) {
 function renderLibrary() {
   const filter = document.getElementById("library-filter").value.trim().toLowerCase();
   const filtered = allLibrarySongs.filter((s) =>
-    `${s.artist} ${s.title} ${s.language || ""}`.toLowerCase().includes(filter)
+    `${s.artist} ${s.title} ${s.language || ""} ${s.ai_generated ? "ia" : ""}`
+      .toLowerCase()
+      .includes(filter)
   );
   const statusEl = document.getElementById("library-status");
   const el = document.getElementById("library-list");
@@ -218,44 +256,102 @@ function renderLibrary() {
   const slice = filtered.slice(0, visibleLimit);
   statusEl.textContent = `Affichage de ${slice.length} sur ${filtered.length} chanson(s).`;
 
-  const cards = slice
-    .map((s) => {
-      const coverUrl = s.cover_file
-        ? `/api/library/${encodeURIComponent(s.folder_name)}/files/${encodePath(s.cover_file)}`
-        : null;
-      const coverHtml = coverUrl
-        ? `<img class="song-cover" src="${coverUrl}" alt="" loading="lazy" />`
-        : `<div class="song-cover">♪</div>`;
-      return `
-        <article class="song-card" title="${escapeHtml(s.folder_name)}">
-          ${coverHtml}
-          <div class="song-body">
-            <div class="song-title">${escapeHtml(s.title)}</div>
-            <div class="song-artist">${escapeHtml(s.artist)}</div>
-            <div class="song-meta">
-              ${s.language ? `<span class="pill">${escapeHtml(s.language)}</span>` : ""}
-              ${s.bpm ? `<span class="pill">${escapeHtml(s.bpm)} BPM</span>` : ""}
-              ${s.video_file ? `<span class="pill">Vidéo</span>` : ""}
-            </div>
-          </div>
-        </article>`;
-    })
-    .join("");
+  const grid = document.createElement("div");
+  grid.className = "lib-grid";
 
-  const hasMore = slice.length < filtered.length;
-  el.innerHTML = `
-    <div class="lib-grid">${cards}</div>
-    ${hasMore ? `<div class="load-more-wrap"><button id="load-more-btn" class="secondary" type="button">Afficher plus (${slice.length} / ${filtered.length})</button></div>` : ""}
-  `;
+  slice.forEach((s) => {
+    const coverUrl = s.cover_file
+      ? `/api/library/${encodeURIComponent(s.folder_name)}/files/${encodePath(s.cover_file)}`
+      : null;
+    const coverHtml = coverUrl
+      ? `<img class="song-cover" src="${coverUrl}" alt="" loading="lazy" />`
+      : `<div class="song-cover">♪</div>`;
 
-  const moreBtn = document.getElementById("load-more-btn");
-  if (moreBtn) {
-    moreBtn.addEventListener("click", () => {
+    const card = document.createElement("article");
+    card.className = "song-card";
+    card.title = s.folder_name;
+    card.innerHTML = `
+      ${coverHtml}
+      <div class="song-body">
+        <div class="song-title">${escapeHtml(s.title)}</div>
+        <div class="song-artist">${escapeHtml(s.artist)}</div>
+        <div class="song-meta">
+          ${s.ai_generated ? `<span class="pill pill-ai">IA</span>` : ""}
+          ${s.language ? `<span class="pill">${escapeHtml(s.language)}</span>` : ""}
+          ${s.bpm ? `<span class="pill">${escapeHtml(s.bpm)} BPM</span>` : ""}
+          ${s.video_file ? `<span class="pill">Vidéo</span>` : ""}
+        </div>
+      </div>
+    `;
+    card.addEventListener("click", () => openSongModal(s));
+    grid.appendChild(card);
+  });
+
+  el.innerHTML = "";
+  el.appendChild(grid);
+
+  if (slice.length < filtered.length) {
+    const wrap = document.createElement("div");
+    wrap.className = "load-more-wrap";
+    wrap.innerHTML = `<button id="load-more-btn" class="secondary" type="button">Afficher plus (${slice.length} / ${filtered.length})</button>`;
+    wrap.querySelector("button").addEventListener("click", () => {
       visibleLimit += PAGE_SIZE;
       renderLibrary();
     });
+    el.appendChild(wrap);
   }
 }
+
+async function openSongModal(song) {
+  const modal = document.getElementById("song-modal");
+  document.getElementById("modal-title").textContent = song.title;
+  document.getElementById("modal-artist").textContent = song.artist;
+
+  const coverUrl = song.cover_file
+    ? `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.cover_file)}`
+    : null;
+  const audioUrl = song.audio_file
+    ? `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.audio_file)}`
+    : null;
+
+  const body = document.getElementById("modal-body");
+  body.innerHTML = `
+    ${coverUrl ? `<img src="${coverUrl}" alt="" style="width:100%; max-height:240px; object-fit:cover; border-radius:8px; margin-bottom:0.75rem;" />` : ""}
+    <div class="song-meta" style="margin-bottom:0.75rem;">
+      ${song.ai_generated ? `<span class="pill pill-ai">Généré par IA</span>` : ""}
+      ${song.language ? `<span class="pill">${escapeHtml(song.language)}</span>` : ""}
+      ${song.bpm ? `<span class="pill">${escapeHtml(song.bpm)} BPM</span>` : ""}
+      ${song.year ? `<span class="pill">${escapeHtml(song.year)}</span>` : ""}
+      ${song.genre ? `<span class="pill">${escapeHtml(song.genre)}</span>` : ""}
+      <span class="pill">${escapeHtml(song.folder_name)}</span>
+    </div>
+    ${audioUrl ? `<div class="media-box"><audio controls preload="none" src="${audioUrl}"></audio></div>` : ""}
+    ${song.txt_file ? `<div id="modal-txt" style="margin-top:0.75rem;"><span class="muted">Chargement des paroles...</span></div>` : ""}
+  `;
+  modal.classList.remove("hidden");
+
+  if (song.txt_file) {
+    try {
+      const res = await fetch(
+        `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.txt_file)}`
+      );
+      const txt = await res.text();
+      document.getElementById("modal-txt").innerHTML = `<pre>${escapeHtml(txt.slice(0, 8000))}</pre>`;
+    } catch {
+      document.getElementById("modal-txt").innerHTML = "";
+    }
+  }
+}
+
+document.getElementById("modal-close").addEventListener("click", () => {
+  document.getElementById("song-modal").classList.add("hidden");
+  document.getElementById("modal-body").innerHTML = "";
+});
+document.getElementById("song-modal").addEventListener("click", (e) => {
+  if (e.target.id === "song-modal") {
+    document.getElementById("modal-close").click();
+  }
+});
 
 document.getElementById("library-filter").addEventListener("input", () => {
   visibleLimit = PAGE_SIZE;
@@ -267,3 +363,7 @@ loadHealth();
 refreshStaging();
 refreshLibrary(false);
 setInterval(refreshStaging, 3000);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}

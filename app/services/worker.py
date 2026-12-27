@@ -27,6 +27,25 @@ def _collect_relative_files(job_dir: Path) -> list[str]:
     return files
 
 
+def _read_last_log_line(job_dir: Path) -> str | None:
+    log_path = job_dir / "process.log"
+    if not log_path.is_file():
+        return None
+    try:
+        with log_path.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 2048))
+            chunk = f.read().decode("utf-8", errors="replace")
+        for line in reversed(chunk.replace("\r", "\n").splitlines()):
+            cleaned = line.strip()
+            if cleaned:
+                return cleaned[:160]
+    except OSError:
+        return None
+    return None
+
+
 class JobManager:
     """Manages queued/active/completed jobs inside STAGING_DIR with external status.json files."""
 
@@ -100,6 +119,7 @@ class JobManager:
             try:
                 job = JobRecord.model_validate_json(status_path.read_text(encoding="utf-8"))
                 job.files = _collect_relative_files(entry)
+                job.last_log_line = _read_last_log_line(entry)
                 jobs.append(job)
             except Exception:
                 continue
@@ -119,8 +139,23 @@ class JobManager:
                 continue
             if job.id == job_id:
                 job.files = _collect_relative_files(entry)
+                job.last_log_line = _read_last_log_line(entry)
                 return job, entry
         return None
+
+    def retry_job(self, job_id: str) -> JobRecord | None:
+        with self._lock:
+            found = self.get_job(job_id)
+            if not found:
+                return None
+            job, job_dir = found
+            job.status = JobStatus.QUEUED
+            job.progress = 0
+            job.step_label = "Relancé dans la file d'attente"
+            job.error = None
+            self._write_job(job_dir, job)
+        self._queue.put(job_id)
+        return job
 
     def delete_job(self, job_id: str) -> bool:
         found = self.get_job(job_id)

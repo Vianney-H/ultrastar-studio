@@ -44,6 +44,11 @@ async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/sw.js")
+async def service_worker() -> FileResponse:
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+
+
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "driver": settings.processor_driver}
@@ -88,6 +93,14 @@ async def api_delete_job(job_id: str) -> dict[str, str]:
     if not job_manager.delete_job(job_id):
         raise HTTPException(status_code=404, detail="Job not found")
     return {"status": "deleted"}
+
+
+@app.post("/api/jobs/{job_id}/retry", response_model=JobRecord)
+async def api_retry_job(job_id: str) -> JobRecord:
+    job = job_manager.retry_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
 
 
 @app.get("/api/jobs/{job_id}/files/{file_path:path}")

@@ -42,6 +42,7 @@ class JobRecord(BaseModel):
     step_label: str = "En attente dans la file"
     driver: str = "ultrasinger_local"
     error: Optional[str] = None
+    last_log_line: Optional[str] = None
     files: list[str] = Field(default_factory=list)
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
@@ -59,6 +60,8 @@ class LibrarySong(BaseModel):
     bpm: Optional[str] = None
     year: Optional[str] = None
     genre: Optional[str] = None
+    comment: Optional[str] = None
+    ai_generated: bool = False
     txt_file: Optional[str] = None
     audio_file: Optional[str] = None
     video_file: Optional[str] = None

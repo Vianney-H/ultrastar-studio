@@ -109,6 +109,12 @@ def list_library_songs(
             )
 
         cover_file = _pick_cover_file(entry, files, headers)
+        comment = headers.get("COMMENT")
+        creator = headers.get("CREATOR") or ""
+        ai_marker = f"{comment or ''} {creator}".lower()
+        ai_generated = any(
+            k in ai_marker for k in ("ultrastar studio", "ultrasinger", "généré par ia", "ai generated")
+        )
 
         songs.append(
             LibrarySong(
@@ -119,6 +125,8 @@ def list_library_songs(
                 bpm=headers.get("BPM"),
                 year=headers.get("YEAR"),
                 genre=headers.get("GENRE"),
+                comment=comment,
+                ai_generated=ai_generated,
                 txt_file=txt_files[0].name if txt_files else None,
                 audio_file=audio_file,
                 video_file=video_file,
@@ -157,6 +165,43 @@ def promote_staging_to_library(
             continue
         shutil.move(str(item), str(dest / item.name))
 
+    for txt_file in dest.glob("*.txt"):
+        _ensure_ai_tag(txt_file)
+
     shutil.rmtree(staging_folder, ignore_errors=True)
     invalidate_library_cache()
     return dest
+
+
+def _ensure_ai_tag(txt_path: Path) -> None:
+    """Tag generated UltraStar .txt files with #COMMENT / #CREATOR headers."""
+    try:
+        lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+
+    has_comment = any(l.upper().startswith("#COMMENT:") for l in lines)
+    has_creator = any(l.upper().startswith("#CREATOR:") for l in lines)
+    new_lines: list[str] = []
+    inserted = False
+
+    for line in lines:
+        if not inserted and line.strip() and not line.strip().startswith("#"):
+            if not has_comment:
+                new_lines.append("#COMMENT:Généré par IA (UltraStar Studio)")
+                has_comment = True
+            if not has_creator:
+                new_lines.append("#CREATOR:UltraStar Studio (IA)")
+                has_creator = True
+            inserted = True
+        if line.upper().startswith("#COMMENT:") and "ia" not in line.lower():
+            line = f"{line} | Généré par IA (UltraStar Studio)"
+        new_lines.append(line)
+
+    if not inserted:
+        if not has_comment:
+            new_lines.append("#COMMENT:Généré par IA (UltraStar Studio)")
+        if not has_creator:
+            new_lines.append("#CREATOR:UltraStar Studio (IA)")
+
+    txt_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
