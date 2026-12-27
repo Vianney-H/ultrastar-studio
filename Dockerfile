@@ -9,17 +9,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     curl \
     libsndfile1 \
+    build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/ultrastar-studio
 
-# Install UltraSinger in an isolated virtualenv or system python
-RUN git clone --depth 1 https://github.com/rakuri255/UltraSinger.git /opt/ultrasinger && \
-    pip install --upgrade pip && \
-    pip install -r /opt/ultrasinger/requirements.txt
+# Install uv and UltraSinger (CPU build by default from pyproject.toml)
+RUN pip install --no-cache-dir uv && \
+    git clone --depth 1 https://github.com/rakuri255/UltraSinger.git /opt/ultrasinger && \
+    uv pip install --system -e /opt/ultrasinger
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN uv pip install --system -r requirements.txt
 
 COPY app/ ./app/
 
