@@ -29,14 +29,14 @@
     header {
       background: var(--panel);
       border-bottom: 1px solid var(--border);
-      padding: 1rem 1.5rem;
+      padding: 0.9rem 1.25rem;
       display: flex;
       justify-content: space-between;
       align-items: center;
       flex-wrap: wrap;
-      gap: 1rem;
+      gap: 0.75rem;
     }
-    header h1 { margin: 0; font-size: 1.25rem; }
+    header h1 { margin: 0; font-size: 1.2rem; }
     .badge {
       display: inline-block;
       padding: 0.2rem 0.6rem;
@@ -46,17 +46,20 @@
       background: var(--panel-2);
       color: var(--accent);
       border: 1px solid var(--border);
+      white-space: nowrap;
     }
-    main { max-width: 1100px; margin: 1.5rem auto; padding: 0 1rem; }
-    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    main { max-width: 1180px; margin: 1.25rem auto; padding: 0 0.9rem 2rem; }
+    .tabs { display: flex; gap: 0.5rem; margin-bottom: 1.25rem; flex-wrap: wrap; }
     .tab-btn {
       background: var(--panel);
       color: var(--muted);
       border: 1px solid var(--border);
-      padding: 0.6rem 1.1rem;
+      padding: 0.6rem 1rem;
       border-radius: 8px;
       cursor: pointer;
       font-weight: 600;
+      flex: 1 1 auto;
+      text-align: center;
     }
     .tab-btn.active {
       background: var(--accent-2);
@@ -67,12 +70,13 @@
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 1rem 1.25rem;
+      padding: 1rem;
       margin-bottom: 1rem;
     }
-    .search-row { display: flex; gap: 0.5rem; }
+    .search-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     input[type="text"] {
-      flex: 1;
+      flex: 1 1 220px;
+      min-width: 0;
       padding: 0.65rem 0.9rem;
       border-radius: 8px;
       border: 1px solid var(--border);
@@ -117,7 +121,7 @@
     }
     .yt-item {
       display: flex;
-      gap: 1rem;
+      gap: 0.9rem;
       align-items: center;
       padding: 0.75rem;
       border: 1px solid var(--border);
@@ -133,15 +137,43 @@
       flex-shrink: 0;
     }
     .yt-meta { flex: 1; min-width: 0; }
-    .yt-title { font-weight: 600; }
+    .yt-title { font-weight: 600; word-break: break-word; }
     .muted { color: var(--muted); font-size: 0.85rem; }
+    .staging-head {
+      display: flex;
+      gap: 0.9rem;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .staging-left {
+      display: flex;
+      gap: 0.85rem;
+      align-items: center;
+      min-width: 0;
+      flex: 1;
+    }
+    .mini-thumb {
+      width: 64px;
+      height: 64px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 1.4rem;
+    }
     .progress-bar {
       width: 100%;
       height: 8px;
       background: var(--bg);
       border-radius: 999px;
       overflow: hidden;
-      margin: 0.5rem 0;
+      margin: 0.6rem 0;
     }
     .progress-fill {
       height: 100%;
@@ -161,14 +193,79 @@
       font-size: 0.8rem;
     }
     .hidden { display: none; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td {
-      text-align: left;
-      padding: 0.65rem 0.5rem;
-      border-bottom: 1px solid var(--border);
-      font-size: 0.9rem;
+
+    /* Library responsive visual grid */
+    .lib-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 0.9rem;
+      margin-top: 0.9rem;
     }
-    th { color: var(--muted); font-weight: 600; }
+    .song-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .song-cover {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      object-fit: cover;
+      background: var(--panel-2);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--muted);
+      font-size: 2rem;
+    }
+    .song-body {
+      padding: 0.7rem 0.8rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+      min-width: 0;
+    }
+    .song-title {
+      font-weight: 600;
+      font-size: 0.95rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .song-artist {
+      color: var(--muted);
+      font-size: 0.85rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .song-meta {
+      display: flex;
+      gap: 0.4rem;
+      flex-wrap: wrap;
+      margin-top: 0.35rem;
+    }
+    .pill {
+      font-size: 0.7rem;
+      padding: 0.12rem 0.45rem;
+      border-radius: 999px;
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .load-more-wrap {
+      text-align: center;
+      margin-top: 1.1rem;
+    }
+
+    @media (max-width: 640px) {
+      .yt-item { flex-direction: column; align-items: stretch; }
+      .yt-item img { width: 100%; height: auto; aspect-ratio: 16 / 9; }
+      .lib-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 0.65rem; }
+      .search-row button { width: 100%; }
+    }
   </style>
 </head>
 <body>
@@ -204,10 +301,11 @@
 
     <section id="tab-library" class="tab-panel hidden">
       <div class="card">
-        <div class="search-row" style="margin-bottom:0.75rem;">
+        <div class="search-row">
           <input id="library-filter" type="text" placeholder="Filtrer par titre, artiste ou langue..." />
           <button id="refresh-library" class="secondary" type="button">Actualiser</button>
         </div>
+        <div id="library-status" class="muted" style="margin-top:0.5rem;"></div>
         <div id="library-list"></div>
       </div>
     </section>

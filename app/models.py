@@ -62,4 +62,5 @@ class LibrarySong(BaseModel):
     txt_file: Optional[str] = None
     audio_file: Optional[str] = None
     video_file: Optional[str] = None
+    cover_file: Optional[str] = None
     files: list[str] = Field(default_factory=list)

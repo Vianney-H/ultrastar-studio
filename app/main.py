@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -100,8 +101,8 @@ async def api_job_file(job_id: str, file_path: str) -> FileResponse:
 
 
 @app.get("/api/library", response_model=list[LibrarySong])
-async def api_list_library() -> list[LibrarySong]:
-    return list_library_songs()
+async def api_list_library(refresh: bool = False) -> list[LibrarySong]:
+    return await asyncio.to_thread(list_library_songs, None, refresh)
 
 
 @app.get("/api/library/{folder_name}/files/{file_path:path}")

@@ -1,11 +1,24 @@
 import re
 import shutil
+import time
 from pathlib import Path
 
 from app.config import settings
 from app.models import LibrarySong
 
 HEADER_PATTERN = re.compile(r"^#([A-Z0-9_]+):(.*)$")
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
+
+_library_cache: dict[str, object] = {
+    "path": None,
+    "ts": 0.0,
+    "songs": [],
+}
+CACHE_TTL_SECONDS = 300.0
+
+
+def invalidate_library_cache() -> None:
+    _library_cache["ts"] = 0.0
 
 
 def sanitize_folder_name(name: str) -> str:
@@ -44,9 +57,33 @@ def _find_song_dir(root: Path) -> Path:
     return root
 
 
-def list_library_songs(library_dir: Path | None = None) -> list[LibrarySong]:
-    """Scan the UltraStar library directory and return song metadata."""
+def _pick_cover_file(entry: Path, files: list[str], headers: dict[str, str]) -> str | None:
+    cover = headers.get("COVER")
+    if cover and (entry / cover).is_file():
+        return cover
+    for pattern in ("[co]", "cover", "folder"):
+        for f in files:
+            p = Path(f)
+            if p.suffix.lower() in IMAGE_EXTS and pattern in p.stem.lower():
+                return f
+    return next((f for f in files if Path(f).suffix.lower() in IMAGE_EXTS), None)
+
+
+def list_library_songs(
+    library_dir: Path | None = None,
+    force_refresh: bool = False,
+) -> list[LibrarySong]:
+    """Scan the UltraStar library directory with an in-memory TTL cache."""
     base = library_dir or settings.library_dir
+    now = time.monotonic()
+    if (
+        not force_refresh
+        and library_dir is None
+        and _library_cache["path"] == base
+        and (now - float(_library_cache["ts"])) < CACHE_TTL_SECONDS
+    ):
+        return list(_library_cache["songs"])  # type: ignore[arg-type]
+
     base.mkdir(parents=True, exist_ok=True)
     songs: list[LibrarySong] = []
 
@@ -71,6 +108,8 @@ def list_library_songs(library_dir: Path | None = None) -> list[LibrarySong]:
                 None,
             )
 
+        cover_file = _pick_cover_file(entry, files, headers)
+
         songs.append(
             LibrarySong(
                 folder_name=entry.name,
@@ -83,9 +122,15 @@ def list_library_songs(library_dir: Path | None = None) -> list[LibrarySong]:
                 txt_file=txt_files[0].name if txt_files else None,
                 audio_file=audio_file,
                 video_file=video_file,
+                cover_file=cover_file,
                 files=files,
             )
         )
+
+    if library_dir is None:
+        _library_cache["path"] = base
+        _library_cache["ts"] = time.monotonic()
+        _library_cache["songs"] = songs
     return songs
 
 
@@ -113,4 +158,5 @@ def promote_staging_to_library(
         shutil.move(str(item), str(dest / item.name))
 
     shutil.rmtree(staging_folder, ignore_errors=True)
+    invalidate_library_cache()
     return dest
