@@ -67,3 +67,9 @@ class LibrarySong(BaseModel):
     video_file: Optional[str] = None
     cover_file: Optional[str] = None
     files: list[str] = Field(default_factory=list)
+
+
+class UpdateSongMetadataRequest(BaseModel):
+    title: Optional[str] = None
+    artist: Optional[str] = None
+    language: Optional[str] = None

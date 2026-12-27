@@ -205,3 +205,62 @@ def _ensure_ai_tag(txt_path: Path) -> None:
             new_lines.append("#CREATOR:UltraStar Studio (IA)")
 
     txt_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def update_library_song_metadata(
+    song_dir: Path,
+    title: str | None = None,
+    artist: str | None = None,
+    language: str | None = None,
+) -> None:
+    """Update #TITLE, #ARTIST, and #LANGUAGE headers in the song's .txt file."""
+    txt_files = [f for f in song_dir.iterdir() if f.is_file() and f.suffix.lower() == ".txt"]
+    if not txt_files:
+        raise FileNotFoundError("Aucun fichier .txt trouvé dans ce dossier")
+
+    updates: dict[str, str] = {}
+    if title is not None and title.strip():
+        updates["TITLE"] = title.strip()
+    if artist is not None and artist.strip():
+        updates["ARTIST"] = artist.strip()
+    if language is not None:
+        updates["LANGUAGE"] = language.strip()
+
+    if not updates:
+        return
+
+    txt_path = txt_files[0]
+    lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    seen: set[str] = set()
+    out: list[str] = []
+    inserted = False
+
+    for line in lines:
+        m = HEADER_PATTERN.match(line.strip())
+        if m:
+            key = m.group(1).upper()
+            if key in updates:
+                out.append(f"#{key}:{updates[key]}")
+                seen.add(key)
+                continue
+        elif not inserted and line.strip() and not line.strip().startswith("#"):
+            for k, v in updates.items():
+                if k not in seen and v:
+                    out.append(f"#{k}:{v}")
+                    seen.add(k)
+            inserted = True
+        out.append(line)
+
+    if not inserted:
+        for k, v in updates.items():
+            if k not in seen and v:
+                out.append(f"#{k}:{v}")
+
+    txt_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    invalidate_library_cache()
+
+
+def delete_library_song(song_dir: Path) -> None:
+    """Delete a song folder from the library and invalidate cache."""
+    shutil.rmtree(song_dir)
+    invalidate_library_cache()

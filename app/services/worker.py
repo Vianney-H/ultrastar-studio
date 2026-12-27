@@ -9,6 +9,7 @@ from pathlib import Path
 from app.config import settings
 from app.models import CreateJobRequest, JobRecord, JobStatus
 from app.services.library import sanitize_folder_name
+from app.services.notify import send_gotify
 from app.services.processors.registry import get_processor
 
 STATUS_FILENAME = "status.json"
@@ -39,7 +40,7 @@ def _read_last_log_line(job_dir: Path) -> str | None:
             chunk = f.read().decode("utf-8", errors="replace")
         for line in reversed(chunk.replace("\r", "\n").splitlines()):
             cleaned = line.strip()
-            if cleaned:
+            if cleaned and "NNPACK.cpp" not in cleaned:
                 return cleaned[:160]
     except OSError:
         return None
@@ -220,6 +221,10 @@ class JobManager:
                     100,
                     "Prêt à être déplacé dans la bibliothèque",
                 )
+                send_gotify(
+                    "UltraStar Studio — Prêt",
+                    f"La chanson « {job.title} » est prête à être déplacée dans la bibliothèque.",
+                )
             except Exception as exc:
                 self._update_status(
                     job_id,
@@ -227,4 +232,9 @@ class JobManager:
                     job.progress,
                     "Échec du traitement",
                     error=str(exc),
+                )
+                send_gotify(
+                    "UltraStar Studio — Échec",
+                    f"Erreur sur « {job.title} » : {exc}",
+                    priority=7,
                 )

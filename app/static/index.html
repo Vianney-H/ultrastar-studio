@@ -313,6 +313,21 @@
       gap: 1rem;
       margin-bottom: 0.9rem;
     }
+    .warn-box {
+      margin-top: 0.75rem;
+      padding: 0.65rem 0.85rem;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid var(--warn);
+      color: #fde68a;
+      font-size: 0.85rem;
+    }
+    .edit-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
     .load-more-wrap {
       text-align: center;
       margin-top: 1.1rem;
@@ -349,6 +364,7 @@
           <button type="submit" class="primary">Rechercher</button>
         </form>
         <div id="search-status" class="muted" style="margin-top:0.5rem;"></div>
+        <div id="search-duplicates"></div>
         <div id="search-results"></div>
       </div>
     </section>
@@ -382,6 +398,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

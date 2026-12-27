@@ -7,8 +7,20 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import settings
-from app.models import CreateJobRequest, JobRecord, JobStatus, LibrarySong, YouTubeSearchResult
-from app.services.library import list_library_songs, promote_staging_to_library
+from app.models import (
+    CreateJobRequest,
+    JobRecord,
+    JobStatus,
+    LibrarySong,
+    UpdateSongMetadataRequest,
+    YouTubeSearchResult,
+)
+from app.services.library import (
+    delete_library_song,
+    list_library_songs,
+    promote_staging_to_library,
+    update_library_song_metadata,
+)
 from app.services.worker import JobManager
 from app.services.youtube import search_youtube
 
@@ -130,6 +142,27 @@ async def api_library_file(folder_name: str, file_path: str) -> FileResponse:
     song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
     target = _safe_resolve(song_dir, file_path)
     return FileResponse(target)
+
+
+@app.patch("/api/library/{folder_name}")
+async def api_update_library_song(
+    folder_name: str, req: UpdateSongMetadataRequest
+) -> dict[str, str]:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    try:
+        await asyncio.to_thread(
+            update_library_song_metadata, song_dir, req.title, req.artist, req.language
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"status": "updated"}
+
+
+@app.delete("/api/library/{folder_name}")
+async def api_delete_library_song(folder_name: str) -> dict[str, str]:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    await asyncio.to_thread(delete_library_song, song_dir)
+    return {"status": "deleted"}
 
 
 def _safe_resolve_dir(base: Path, name: str) -> Path:

@@ -74,9 +74,30 @@ document.getElementById("search-form").addEventListener("submit", async (e) => {
   const q = document.getElementById("search-input").value.trim();
   if (!q) return;
   const statusEl = document.getElementById("search-status");
+  const dupEl = document.getElementById("search-duplicates");
   const resultsEl = document.getElementById("search-results");
   statusEl.textContent = "Recherche YouTube en cours...";
+  dupEl.innerHTML = "";
   resultsEl.innerHTML = "";
+
+  const tokens = q
+    .toLowerCase()
+    .replace(/https?:\/\/\S+/g, "")
+    .split(/[^a-z0-9àâäéèêëîïôöùûüç]+/i)
+    .filter((t) => t.length >= 3);
+  if (tokens.length && allLibrarySongs.length) {
+    const matches = allLibrarySongs.filter((s) => {
+      const hay = `${s.artist} ${s.title}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
+    if (matches.length) {
+      const preview = matches
+        .slice(0, 3)
+        .map((m) => `${escapeHtml(m.artist)} — ${escapeHtml(m.title)}`)
+        .join(", ");
+      dupEl.innerHTML = `<div class="warn-box">Déjà dans ta bibliothèque (${matches.length}) : ${preview}${matches.length > 3 ? "…" : ""}</div>`;
+    }
+  }
 
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
@@ -356,9 +377,54 @@ async function openSongModal(song) {
       <span class="pill">${escapeHtml(song.folder_name)}</span>
     </div>
     ${audioUrl ? `<div class="media-box"><audio controls preload="none" src="${audioUrl}"></audio></div>` : ""}
+    <form id="modal-edit-form" style="margin-top:0.85rem;">
+      <div class="muted" style="font-weight:600;">Modifier les métadonnées (.txt)</div>
+      <div class="edit-grid">
+        <input id="edit-title" type="text" value="${escapeHtml(song.title)}" placeholder="Titre" required />
+        <input id="edit-artist" type="text" value="${escapeHtml(song.artist)}" placeholder="Artiste" required />
+        <input id="edit-language" type="text" value="${escapeHtml(song.language || "")}" placeholder="Langue" />
+      </div>
+      <div class="actions">
+        <button class="primary" type="submit">Enregistrer</button>
+        <button id="modal-delete-btn" class="danger" type="button">Supprimer de la bibliothèque</button>
+      </div>
+      <div id="modal-edit-status" class="muted" style="margin-top:0.4rem;"></div>
+    </form>
     ${song.txt_file ? `<div id="modal-txt" style="margin-top:0.75rem;"><span class="muted">Chargement des paroles...</span></div>` : ""}
   `;
   modal.classList.remove("hidden");
+
+  document.getElementById("modal-edit-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const st = document.getElementById("modal-edit-status");
+    st.textContent = "Enregistrement...";
+    const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: document.getElementById("edit-title").value,
+        artist: document.getElementById("edit-artist").value,
+        language: document.getElementById("edit-language").value,
+      }),
+    });
+    if (r.ok) {
+      st.textContent = "Enregistré.";
+      await refreshLibrary(true);
+    } else {
+      st.textContent = "Erreur lors de la sauvegarde.";
+    }
+  });
+
+  document.getElementById("modal-delete-btn").addEventListener("click", async () => {
+    if (!confirm(`Supprimer définitivement « ${song.artist} - ${song.title} » ?`)) return;
+    const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}`, {
+      method: "DELETE",
+    });
+    if (r.ok) {
+      document.getElementById("modal-close").click();
+      await refreshLibrary(true);
+    }
+  });
 
   if (song.txt_file) {
     try {

@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     whisper_model: str = "small"
     force_cpu: bool = True
     port: int = 8080
+    gotify_url: str = ""
+    gotify_token: str = ""
 
 
 settings = Settings()
