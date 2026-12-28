@@ -240,28 +240,32 @@ async function refreshStaging() {
         : `<div class="mini-thumb">♪</div>`;
 
       row.innerHTML = `
-        ${thumbHtml}
-        <div class="job-main">
-          <div class="job-title-line">
-            <span class="job-title">${escapeHtml(job.title)}</span>
-            ${job.artist ? `<span class="muted">— ${escapeHtml(job.artist)}</span>` : ""}
+        <div class="job-row-top">
+          ${thumbHtml}
+          <div class="job-main">
+            <div class="job-title-line">
+              <span class="job-title">${escapeHtml(job.title)}</span>
+              ${job.artist ? `<span class="muted">— ${escapeHtml(job.artist)}</span>` : ""}
+            </div>
+            <div class="job-sub">
+              <span>${escapeHtml(job.step_label)}</span>
+              <span>•</span>
+              <span>${escapeHtml(formatJobTiming(job))}</span>
+            </div>
+            ${
+              job.status !== "ready" && job.status !== "queued"
+                ? `<div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>`
+                : ""
+            }
           </div>
-          <div class="job-sub">
-            <span>${escapeHtml(job.step_label)}</span>
-            <span>•</span>
-            <span>${escapeHtml(formatJobTiming(job))}</span>
-          </div>
-          ${
-            job.status !== "ready" && job.status !== "queued"
-              ? `<div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>`
-              : ""
-          }
         </div>
         <div class="job-actions">
           <span class="status-pill ${statusClass}">${escapeHtml(job.status)} (${job.progress}%)</span>
-          ${job.status === "ready" ? `<button class="success" data-action="quick-promote" type="button">Déplacer</button>` : ""}
-          ${job.status === "failed" ? `<button class="primary" data-action="quick-retry" type="button">Relancer</button>` : ""}
-          <button class="secondary" data-action="details" type="button">Détails</button>
+          <div class="job-actions-btns">
+            ${job.status === "ready" ? `<button class="success" data-action="quick-promote" type="button">Déplacer</button>` : ""}
+            ${job.status === "failed" ? `<button class="primary" data-action="quick-retry" type="button">Relancer</button>` : ""}
+            <button class="secondary" data-action="details" type="button">Détails</button>
+          </div>
         </div>
       `;
 
