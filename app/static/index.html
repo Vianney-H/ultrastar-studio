@@ -461,9 +461,10 @@
           <div class="muted" style="font-size:0.72rem;">Karaoké IA &amp; Bibliothèque</div>
         </div>
       </div>
-      <div style="display:flex; align-items:center; gap:0.5rem;">
+      <div style="display:flex; align-items:center; gap:0.45rem;">
         <span id="driver-badge" class="badge">driver: ...</span>
-        <button id="settings-btn" class="secondary" type="button" style="min-height:34px; padding:0.35rem 0.7rem; font-size:0.82rem;" title="Paramètres">⚙ Paramètres</button>
+        <button id="lang-btn" class="secondary" type="button" style="min-height:34px; padding:0.35rem 0.6rem; font-size:0.78rem;">FR</button>
+        <button id="settings-btn" class="secondary" type="button" style="min-height:34px; padding:0.35rem 0.7rem; font-size:0.82rem;" title="Paramètres">⚙</button>
       </div>
     </div>
   </header>
@@ -505,6 +506,7 @@
       <div class="card">
         <div class="search-row">
           <input id="library-filter" type="text" placeholder="Filtrer (titre, artiste, langue, ia)..." />
+          <button id="issues-filter-btn" class="secondary" type="button">Anomalies (<span id="issues-count">0</span>)</button>
           <button id="refresh-library" class="secondary" type="button">Actualiser</button>
         </div>
         <div id="library-status" class="muted" style="margin-top:0.55rem;"></div>
@@ -597,6 +599,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=10"></script>
 </body>
 </html>

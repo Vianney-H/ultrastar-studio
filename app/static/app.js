@@ -3,6 +3,85 @@ const panels = document.querySelectorAll(".tab-panel");
 const PAGE_SIZE = 48;
 const VALID_TABS = new Set(["import", "staging", "library"]);
 
+const I18N = {
+  fr: {
+    importTab: "Importer",
+    stagingTab: "En cours",
+    libraryTab: "Bibliothèque",
+    searchPlaceholder: "Artiste - titre ou URL YouTube...",
+    searchBtn: "Rechercher",
+    filterPlaceholder: "Filtrer (titre, artiste, langue, ia)...",
+    refreshBtn: "Actualiser",
+    anomaliesBtn: "Anomalies",
+    closeBtn: "Fermer",
+    saveBtn: "Enregistrer",
+    testGotifyBtn: "Tester Gotify",
+    gapLabel: "Recalage #GAP",
+    issuesMap: {
+      missing_txt: "Fichier .txt manquant",
+      broken_mp3_ref: "Référence #MP3 introuvable",
+      missing_audio: "Fichier audio manquant",
+      broken_video_ref: "Référence #VIDEO introuvable",
+      missing_cover: "Pochette manquante",
+    },
+  },
+  en: {
+    importTab: "Import",
+    stagingTab: "Queue",
+    libraryTab: "Library",
+    searchPlaceholder: "Artist - title or YouTube URL...",
+    searchBtn: "Search",
+    filterPlaceholder: "Filter (title, artist, language, ia)...",
+    refreshBtn: "Refresh",
+    anomaliesBtn: "Issues",
+    closeBtn: "Close",
+    saveBtn: "Save",
+    testGotifyBtn: "Test Gotify",
+    gapLabel: "Shift #GAP",
+    issuesMap: {
+      missing_txt: "Missing .txt file",
+      broken_mp3_ref: "Broken #MP3 reference",
+      missing_audio: "Missing audio file",
+      broken_video_ref: "Broken #VIDEO reference",
+      missing_cover: "Missing cover image",
+    },
+  },
+};
+
+let currentLang =
+  localStorage.getItem("ultrastar_lang") ||
+  (navigator.language && navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en");
+
+function t(key) {
+  return (I18N[currentLang] && I18N[currentLang][key]) || I18N.fr[key] || key;
+}
+
+function applyLanguage() {
+  document.documentElement.lang = currentLang;
+  document.getElementById("lang-btn").textContent = currentLang.toUpperCase();
+  document.querySelector('[data-tab="import"] span').textContent = t("importTab");
+  const stCount = document.getElementById("staging-count").textContent;
+  document.querySelector('[data-tab="staging"] span').innerHTML = `${t("stagingTab")} <span class="nav-count">(<span id="staging-count">${stCount}</span>)</span>`;
+  const libCount = document.getElementById("library-count").textContent;
+  document.querySelector('[data-tab="library"] span').innerHTML = `${t("libraryTab")} <span class="nav-count">(<span id="library-count">${libCount}</span>)</span>`;
+  document.getElementById("search-input").placeholder = t("searchPlaceholder");
+  document.querySelector('#search-form button[type="submit"]').textContent = t("searchBtn");
+  document.getElementById("library-filter").placeholder = t("filterPlaceholder");
+  document.getElementById("refresh-library").textContent = t("refreshBtn");
+  const issCount = document.getElementById("issues-count").textContent;
+  document.getElementById("issues-filter-btn").innerHTML = `${t("anomaliesBtn")} (<span id="issues-count">${issCount}</span>)`;
+  document.getElementById("job-modal-close").textContent = t("closeBtn");
+  document.getElementById("modal-close").textContent = t("closeBtn");
+  document.getElementById("settings-close").textContent = t("closeBtn");
+  document.getElementById("test-gotify-btn").textContent = t("testGotifyBtn");
+}
+
+document.getElementById("lang-btn").addEventListener("click", () => {
+  currentLang = currentLang === "fr" ? "en" : "fr";
+  localStorage.setItem("ultrastar_lang", currentLang);
+  applyLanguage();
+});
+
 function activateTab(tabName) {
   const target = VALID_TABS.has(tabName) ? tabName : "import";
   tabs.forEach((b) => b.classList.toggle("active", b.dataset.tab === target));
@@ -343,7 +422,15 @@ async function openJobModal(jobId) {
     }
     ${
       job.status === "ready"
-        ? `<div class="promote-row">
+        ? `<div class="actions" style="align-items:center;">
+            <span class="muted">${t("gapLabel")} :</span>
+            <button class="secondary" data-gap="-500" type="button">-500ms</button>
+            <button class="secondary" data-gap="-100" type="button">-100ms</button>
+            <button class="secondary" data-gap="100" type="button">+100ms</button>
+            <button class="secondary" data-gap="500" type="button">+500ms</button>
+            <span id="jm-gap-status" class="muted"></span>
+          </div>
+          <div class="promote-row">
             <input id="jm-target-name" type="text" value="${escapeHtml(defaultTarget)}" placeholder="Nom du dossier cible" />
             <button id="jm-promote" class="success" type="button">Déplacer vers la bibliothèque</button>
           </div>`
@@ -365,6 +452,23 @@ async function openJobModal(jobId) {
   if (job.files.includes("process.log") && job.status !== "ready") {
     loadJobPreview(job.id, "process.log", true);
   }
+
+  body.querySelectorAll("[data-gap]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const delta = Number(btn.dataset.gap);
+      const st = document.getElementById("jm-gap-status");
+      const r = await fetch(`/api/jobs/${job.id}/shift-gap`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta_ms: delta }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        st.textContent = `#GAP: ${d.gap} ms`;
+        if (txtFile) loadJobPreview(job.id, txtFile, false);
+      }
+    });
+  });
 
   const promoteBtn = document.getElementById("jm-promote");
   if (promoteBtn) {
@@ -450,7 +554,16 @@ document.getElementById("job-modal").addEventListener("click", (e) => {
 let libraryItems = [];
 let libraryTotal = 0;
 let libraryOffset = 0;
+let issuesOnly = false;
 let filterTimer = null;
+
+document.getElementById("issues-filter-btn").addEventListener("click", () => {
+  issuesOnly = !issuesOnly;
+  const btn = document.getElementById("issues-filter-btn");
+  btn.classList.toggle("primary", issuesOnly);
+  btn.classList.toggle("secondary", !issuesOnly);
+  loadLibraryPage(false, false);
+});
 
 async function loadLibraryPage(forceRefresh = false, append = false) {
   const q = document.getElementById("library-filter").value.trim();
@@ -464,11 +577,13 @@ async function loadLibraryPage(forceRefresh = false, append = false) {
       q,
       offset: String(libraryOffset),
       limit: String(PAGE_SIZE),
+      issues_only: issuesOnly ? "true" : "false",
       refresh: forceRefresh ? "true" : "false",
     });
     const res = await fetch(`/api/library/page?${params.toString()}`);
     const data = await res.json();
     document.getElementById("library-count").textContent = data.total_all;
+    document.getElementById("issues-count").textContent = data.issues_count ?? 0;
     libraryTotal = data.total;
     libraryItems = append ? [...libraryItems, ...data.items] : data.items;
     renderLibrary();
@@ -510,6 +625,7 @@ function renderLibrary() {
         <div class="song-artist">${escapeHtml(s.artist)}</div>
         <div class="song-meta">
           ${s.ai_generated ? `<span class="pill pill-ai">IA</span>` : ""}
+          ${s.issues && s.issues.length ? `<span class="pill" style="color:#fde68a; border-color:rgba(245,158,11,0.5);">⚠ ${s.issues.length}</span>` : ""}
           ${s.language ? `<span class="pill">${escapeHtml(s.language)}</span>` : ""}
           ${s.bpm ? `<span class="pill">${escapeHtml(s.bpm)} BPM</span>` : ""}
           ${s.video_file ? `<span class="pill">Vidéo</span>` : ""}
@@ -554,11 +670,28 @@ async function openSongModal(song) {
       ${song.ai_generated ? `<span class="pill pill-ai">Généré par IA</span>` : ""}
       ${song.language ? `<span class="pill">${escapeHtml(song.language)}</span>` : ""}
       ${song.bpm ? `<span class="pill">${escapeHtml(song.bpm)} BPM</span>` : ""}
+      ${song.gap ? `<span class="pill" id="modal-gap-pill">#GAP: ${escapeHtml(song.gap)}</span>` : `<span class="pill" id="modal-gap-pill">#GAP: 0</span>`}
       ${song.year ? `<span class="pill">${escapeHtml(song.year)}</span>` : ""}
       ${song.genre ? `<span class="pill">${escapeHtml(song.genre)}</span>` : ""}
       <span class="pill">${escapeHtml(song.folder_name)}</span>
     </div>
+    ${
+      song.issues && song.issues.length
+        ? `<div class="warn-box" style="margin-bottom:0.75rem;">${song.issues.map((i) => escapeHtml((I18N[currentLang].issuesMap[i]) || i)).join(" • ")}</div>`
+        : ""
+    }
     ${audioUrl ? `<div class="media-box"><audio controls preload="none" src="${audioUrl}"></audio></div>` : ""}
+    ${
+      song.txt_file
+        ? `<div class="actions" style="align-items:center;">
+            <span class="muted">${t("gapLabel")} :</span>
+            <button class="secondary" data-lib-gap="-500" type="button">-500ms</button>
+            <button class="secondary" data-lib-gap="-100" type="button">-100ms</button>
+            <button class="secondary" data-lib-gap="100" type="button">+100ms</button>
+            <button class="secondary" data-lib-gap="500" type="button">+500ms</button>
+          </div>`
+        : ""
+    }
     <form id="modal-edit-form" style="margin-top:0.85rem;">
       <div class="muted" style="font-weight:600;">Modifier les métadonnées (.txt)</div>
       <div class="edit-grid">
@@ -608,6 +741,22 @@ async function openSongModal(song) {
     }
   });
 
+  body.querySelectorAll("[data-lib-gap]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const delta = Number(btn.dataset.libGap);
+      const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/shift-gap`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ delta_ms: delta }),
+      });
+      if (r.ok) {
+        const d = await r.json();
+        document.getElementById("modal-gap-pill").textContent = `#GAP: ${d.gap}`;
+        loadLibraryPage(false, false);
+      }
+    });
+  });
+
   if (song.txt_file) {
     try {
       const res = await fetch(
@@ -637,6 +786,7 @@ document.getElementById("library-filter").addEventListener("input", () => {
 });
 document.getElementById("refresh-library").addEventListener("click", () => loadLibraryPage(true, false));
 
+applyLanguage();
 loadHealth();
 refreshStaging();
 loadLibraryPage(false, false);

@@ -12,6 +12,7 @@ from app.models import (
     JobRecord,
     JobStatus,
     LibrarySong,
+    ShiftGapRequest,
     UpdateSettingsRequest,
     UpdateSongMetadataRequest,
     YouTubeSearchResult,
@@ -21,6 +22,7 @@ from app.services.library import (
     list_library_songs,
     promote_staging_to_library,
     query_library_page,
+    shift_song_gap,
     update_library_song_metadata,
 )
 from app.services.notify import send_gotify
@@ -197,6 +199,19 @@ async def api_force_start_job(job_id: str) -> JobRecord:
     return job
 
 
+@app.post("/api/jobs/{job_id}/shift-gap")
+async def api_shift_job_gap(job_id: str, req: ShiftGapRequest) -> dict[str, int]:
+    found = job_manager.get_job(job_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Job not found")
+    _, job_dir = found
+    try:
+        new_gap = await asyncio.to_thread(shift_song_gap, job_dir, req.delta_ms)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"gap": new_gap}
+
+
 @app.get("/api/jobs/{job_id}/files/{file_path:path}")
 async def api_job_file(job_id: str, file_path: str) -> FileResponse:
     found = job_manager.get_job(job_id)
@@ -217,9 +232,10 @@ async def api_list_library_page(
     q: str = "",
     offset: int = Query(0, ge=0),
     limit: int = Query(48, ge=1, le=200),
+    issues_only: bool = False,
     refresh: bool = False,
 ) -> dict[str, object]:
-    return await asyncio.to_thread(query_library_page, q, offset, limit, refresh)
+    return await asyncio.to_thread(query_library_page, q, offset, limit, issues_only, refresh)
 
 
 @app.get("/api/library/{folder_name}/files/{file_path:path}")
@@ -248,6 +264,16 @@ async def api_delete_library_song(folder_name: str) -> dict[str, str]:
     song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
     await asyncio.to_thread(delete_library_song, song_dir)
     return {"status": "deleted"}
+
+
+@app.post("/api/library/{folder_name}/shift-gap")
+async def api_shift_library_gap(folder_name: str, req: ShiftGapRequest) -> dict[str, int]:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    try:
+        new_gap = await asyncio.to_thread(shift_song_gap, song_dir, req.delta_ms)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"gap": new_gap}
 
 
 def _safe_resolve_dir(base: Path, name: str) -> Path:

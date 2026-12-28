@@ -25,22 +25,31 @@ def query_library_page(
     q: str = "",
     offset: int = 0,
     limit: int = 48,
+    issues_only: bool = False,
     force_refresh: bool = False,
 ) -> dict[str, object]:
     """Return a filtered, paginated slice of the cached UltraStar library."""
     songs = list_library_songs(force_refresh=force_refresh)
     needle = q.strip().lower()
+    filtered = songs
+    if issues_only:
+        filtered = [s for s in filtered if s.issues]
     if needle:
         filtered = [
             s
-            for s in songs
+            for s in filtered
             if needle in f"{s.artist} {s.title} {s.language or ''} {'ia' if s.ai_generated else ''}".lower()
         ]
-    else:
-        filtered = songs
     total = len(filtered)
+    issues_count = sum(1 for s in songs if s.issues)
     slice_items = filtered[offset : offset + limit]
-    return {"total_all": len(songs), "total": total, "offset": offset, "items": slice_items}
+    return {
+        "total_all": len(songs),
+        "issues_count": issues_count,
+        "total": total,
+        "offset": offset,
+        "items": slice_items,
+    }
 
 
 def sanitize_folder_name(name: str) -> str:
@@ -138,6 +147,18 @@ def list_library_songs(
             k in ai_marker for k in ("ultrastar studio", "ultrasinger", "généré par ia", "ai generated")
         )
 
+        issues: list[str] = []
+        if not txt_files:
+            issues.append("missing_txt")
+        if headers.get("MP3") and not (entry / headers["MP3"]).exists():
+            issues.append("broken_mp3_ref")
+        if not audio_file:
+            issues.append("missing_audio")
+        if headers.get("VIDEO") and not (entry / headers["VIDEO"]).exists():
+            issues.append("broken_video_ref")
+        if not cover_file:
+            issues.append("missing_cover")
+
         songs.append(
             LibrarySong(
                 folder_name=entry.name,
@@ -147,8 +168,10 @@ def list_library_songs(
                 bpm=headers.get("BPM"),
                 year=headers.get("YEAR"),
                 genre=headers.get("GENRE"),
+                gap=headers.get("GAP"),
                 comment=comment,
                 ai_generated=ai_generated,
+                issues=issues,
                 txt_file=txt_files[0].name if txt_files else None,
                 audio_file=audio_file,
                 video_file=video_file,
@@ -286,3 +309,44 @@ def delete_library_song(song_dir: Path) -> None:
     """Delete a song folder from the library and invalidate cache."""
     shutil.rmtree(song_dir)
     invalidate_library_cache()
+
+
+def shift_song_gap(song_dir: Path, delta_ms: int) -> int:
+    """Shift #GAP in the song's .txt file by delta_ms and return the new GAP value."""
+    target_dir = _find_song_dir(song_dir)
+    txt_files = [f for f in target_dir.iterdir() if f.is_file() and f.suffix.lower() == ".txt"]
+    if not txt_files:
+        raise FileNotFoundError("Aucun fichier .txt trouvé dans ce dossier")
+
+    txt_path = txt_files[0]
+    lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    current_gap = 0
+    out: list[str] = []
+    found_gap = False
+    inserted = False
+
+    for line in lines:
+        m = HEADER_PATTERN.match(line.strip())
+        if m and m.group(1).upper() == "GAP":
+            try:
+                current_gap = int(float(m.group(2).strip().replace(",", ".")))
+            except ValueError:
+                current_gap = 0
+            new_gap = max(0, current_gap + delta_ms)
+            out.append(f"#GAP:{new_gap}")
+            found_gap = True
+            continue
+        if not found_gap and not inserted and line.strip() and not line.strip().startswith("#"):
+            new_gap = max(0, delta_ms)
+            out.append(f"#GAP:{new_gap}")
+            found_gap = True
+            inserted = True
+        out.append(line)
+
+    if not found_gap:
+        new_gap = max(0, delta_ms)
+        out.insert(0, f"#GAP:{new_gap}")
+
+    txt_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    invalidate_library_cache()
+    return new_gap

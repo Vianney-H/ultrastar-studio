@@ -61,8 +61,10 @@ class LibrarySong(BaseModel):
     bpm: Optional[str] = None
     year: Optional[str] = None
     genre: Optional[str] = None
+    gap: Optional[str] = None
     comment: Optional[str] = None
     ai_generated: bool = False
+    issues: list[str] = Field(default_factory=list)
     txt_file: Optional[str] = None
     audio_file: Optional[str] = None
     video_file: Optional[str] = None
@@ -74,6 +76,10 @@ class UpdateSongMetadataRequest(BaseModel):
     title: Optional[str] = None
     artist: Optional[str] = None
     language: Optional[str] = None
+
+
+class ShiftGapRequest(BaseModel):
+    delta_ms: int = Field(..., ge=-60000, le=60000)
 
 
 class UpdateSettingsRequest(BaseModel):
