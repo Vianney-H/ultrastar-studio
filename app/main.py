@@ -26,6 +26,7 @@ from app.services.library import (
     shift_song_gap,
     update_library_song_metadata,
 )
+from app.services.media_normalize import normalize_ultrastar_media
 from app.services.notify import send_gotify
 from app.services.runtime_settings import (
     get_public_settings,
@@ -296,6 +297,15 @@ async def api_review_library_song(folder_name: str) -> dict[str, object]:
         return await asyncio.to_thread(review_song_lyrics, song_dir, folder_name, "")
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/library/{folder_name}/normalize-media")
+async def api_normalize_library_song(folder_name: str) -> dict[str, object]:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    try:
+        return await asyncio.to_thread(normalize_ultrastar_media, song_dir)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 def _safe_resolve_dir(base: Path, name: str) -> Path:

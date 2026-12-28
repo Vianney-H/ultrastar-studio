@@ -10,6 +10,7 @@ from app.config import settings
 from app.models import CreateJobRequest, JobRecord, JobStatus
 from app.services.gemini_review import review_song_lyrics
 from app.services.library import sanitize_folder_name
+from app.services.media_normalize import normalize_ultrastar_media
 from app.services.metadata import clean_youtube_metadata
 from app.services.notify import send_gotify
 from app.services.processors.registry import get_processor
@@ -260,6 +261,13 @@ class JobManager:
                         job_id, st, pct, lbl
                     ),
                 )
+                self._update_status(
+                    job_id,
+                    JobStatus.PITCHING,
+                    92,
+                    "Conversion MP3 / H.264 (compatibilité UltraStar)",
+                )
+                normalize_ultrastar_media(job_dir)
                 if settings.gemini_api_key.strip():
                     self._update_status(
                         job_id,

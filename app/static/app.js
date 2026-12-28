@@ -710,6 +710,7 @@ async function openSongModal(song) {
             <button class="secondary" data-lib-gap="100" type="button">+100ms</button>
             <button class="secondary" data-lib-gap="500" type="button">+500ms</button>
             <button id="lib-review-btn" class="secondary" type="button">Revue IA (Gemini)</button>
+            <button id="lib-norm-btn" class="secondary" type="button">Convertir MP3 / H.264</button>
           </div>
           <div id="lib-review-status" class="muted" style="margin-top:0.35rem;"></div>`
         : ""
@@ -792,6 +793,24 @@ async function openSongModal(song) {
         st.textContent = `Score ${d.score}/10 • ${d.fixes_applied} correction(s) • ${d.summary}`;
       } else {
         st.textContent = d.reason || d.detail || "Revue ignorée";
+      }
+    });
+  }
+
+  const libNormBtn = document.getElementById("lib-norm-btn");
+  if (libNormBtn) {
+    libNormBtn.addEventListener("click", async () => {
+      const st = document.getElementById("lib-review-status");
+      libNormBtn.disabled = true;
+      st.textContent = "Conversion FFmpeg MP3 / H.264 en cours...";
+      const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/normalize-media`, { method: "POST" });
+      const d = await r.json();
+      libNormBtn.disabled = false;
+      if (r.ok) {
+        st.textContent = `Converti : ${d.audio_converted.length} audio(s), ${d.video_converted.length} vidéo(s).`;
+        loadLibraryPage(true, false);
+      } else {
+        st.textContent = d.detail || "Erreur de conversion";
       }
     });
   }
