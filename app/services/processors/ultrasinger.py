@@ -41,6 +41,8 @@ class UltraSingerLocalProcessor(SongProcessor):
             str(output_dir),
             "--whisper",
             settings.whisper_model,
+            "--metadata_source",
+            "tags",
         ]
         if settings.force_cpu:
             ultrasinger_args.append("--force_cpu")

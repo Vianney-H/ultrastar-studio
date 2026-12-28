@@ -58,6 +58,8 @@ def generate(payload: dict):
             str(out_dir),
             "--whisper",
             whisper_model,
+            "--metadata_source",
+            "tags",
         ]
         res = subprocess.run(cmd, cwd=str(entrypoint.parent), capture_output=True, text=True)
         if res.returncode != 0:
