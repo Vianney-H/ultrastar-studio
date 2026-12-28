@@ -41,6 +41,7 @@ job_manager = JobManager()
 async def lifespan(_: FastAPI):
     settings.staging_dir.mkdir(parents=True, exist_ok=True)
     settings.library_dir.mkdir(parents=True, exist_ok=True)
+    settings.config_dir.mkdir(parents=True, exist_ok=True)
     load_runtime_settings()
     job_manager.start()
     asyncio.create_task(asyncio.to_thread(list_library_songs, None, False))

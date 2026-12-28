@@ -9,6 +9,7 @@ class Settings(BaseSettings):
 
     staging_dir: Path = Path("/data/staging")
     library_dir: Path = Path("/data/library")
+    config_dir: Path = Path("/config")
     ultrasinger_dir: Path = Path("/opt/ultrasinger")
     processor_driver: str = "ultrasinger_local"
     whisper_model: str = "small"

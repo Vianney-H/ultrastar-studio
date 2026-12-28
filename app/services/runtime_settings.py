@@ -18,12 +18,26 @@ SECRET_FIELDS = {"gotify_token", "modal_auth_token"}
 
 
 def _settings_path() -> Path:
+    return settings.config_dir / SETTINGS_FILENAME
+
+
+def _legacy_settings_path() -> Path:
     return settings.staging_dir / SETTINGS_FILENAME
 
 
 def load_runtime_settings() -> None:
     """Apply persisted settings.json overrides onto the global settings object."""
     path = _settings_path()
+    legacy = _legacy_settings_path()
+    if not path.is_file() and legacy.is_file():
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(legacy.read_text(encoding="utf-8"), encoding="utf-8")
+            path.chmod(0o600)
+            legacy.unlink()
+        except OSError:
+            path = legacy
+
     if not path.is_file():
         return
     try:

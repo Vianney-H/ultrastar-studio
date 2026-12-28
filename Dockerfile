@@ -28,11 +28,12 @@ COPY app/ ./app/
 
 ENV STAGING_DIR=/data/staging \
     LIBRARY_DIR=/data/library \
+    CONFIG_DIR=/config \
     ULTRASINGER_DIR=/opt/ultrasinger \
     PROCESSOR_DRIVER=ultrasinger_local \
     PORT=8080
 
-VOLUME ["/data/staging", "/data/library"]
+VOLUME ["/data/staging", "/data/library", "/config"]
 
 EXPOSE 8080
 

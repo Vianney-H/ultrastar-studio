@@ -27,6 +27,7 @@ services:
     environment:
       STAGING_DIR: /data/staging
       LIBRARY_DIR: /data/library
+      CONFIG_DIR: /config
       PROCESSOR_DRIVER: ultrasinger_local
       WHISPER_MODEL: small
       FORCE_CPU: "true"
@@ -36,6 +37,7 @@ services:
     volumes:
       - ./data/staging:/data/staging
       - ./data/library:/data/library
+      - ./data/config:/config
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 30s
@@ -47,7 +49,7 @@ services:
 Start the container:
 
 ```bash
-mkdir -p data/staging data/library
+mkdir -p data/staging data/library data/config
 docker compose up -d
 ```
 
@@ -61,6 +63,7 @@ Open `http://localhost:8080` in your browser (or install it as a PWA when served
 |---|---|---|
 | `STAGING_DIR` | `/data/staging` | Directory for ongoing jobs and `status.json` files |
 | `LIBRARY_DIR` | `/data/library` | Path to your UltraStar song library |
+| `CONFIG_DIR` | `/config` | Directory for persistent `settings.json` |
 | `PROCESSOR_DRIVER` | `ultrasinger_local` | Processing driver (`ultrasinger_local` or `modal_gpu`) |
 | `WHISPER_MODEL` | `small` | Whisper model size (`tiny`, `base`, `small`, `medium`, `large`) |
 | `FORCE_CPU` | `true` | Run PyTorch/UltraSinger on CPU (`false` for CUDA GPU) |

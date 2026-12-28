@@ -8,12 +8,14 @@ services:
     environment:
       - STAGING_DIR=/data/staging
       - LIBRARY_DIR=/data/library
+      - CONFIG_DIR=/config
       - PROCESSOR_DRIVER=${PROCESSOR_DRIVER:-ultrasinger_local}
       - WHISPER_MODEL=${WHISPER_MODEL:-small}
       - FORCE_CPU=${FORCE_CPU:-true}
     volumes:
       - ${HOST_STAGING_DIR:-./data/staging}:/data/staging
       - ${HOST_LIBRARY_DIR:-./data/library}:/data/library
+      - ${HOST_CONFIG_DIR:-./data/config}:/config
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health"]
       interval: 30s
