@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.services.lyrics_lookup import fetch_reference_lyrics
 
 NOTE_LINE_RE = re.compile(r"^([:*FRG]\s+-?\d+\s+\d+\s+-?\d+\s)(.*)$")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
@@ -45,12 +46,19 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
 
     # Limit payload size for safety on very long tracks
     sample = [{"i": pos, "t": text} for pos, (_, _, text) in enumerate(indexed_notes[:600])]
+    ref_lyrics = fetch_reference_lyrics(artist, title)
+    ref_block = (
+        f"\nOfficial reference lyrics (use these to fix misheard words/typos):\n{ref_lyrics[:4000]}\n"
+        if ref_lyrics
+        else ""
+    )
     prompt = (
         f"You are reviewing an UltraStar karaoke .txt file for '{artist} - {title}'.\n"
+        f"{ref_block}"
         "Each item in `notes` has an index `i` and syllable/word text `t` (note: leading spaces in `t` mark word boundaries in UltraStar and MUST be preserved).\n"
         "1) Rate overall lyric transcription quality from 1 to 10.\n"
         "2) Provide a short 1-sentence summary in French.\n"
-        "3) List ONLY obvious spelling/transcription/proper-noun fixes in `fixes` as {\"i\": int, \"t\": str} (keep the exact same leading/trailing whitespace as the original `t`).\n"
+        "3) List obvious spelling/transcription/proper-noun fixes in `fixes` as {\"i\": int, \"t\": str} (keep the exact same leading/trailing whitespace as the original `t`).\n"
         "Return strict JSON: {\"score\": int, \"summary\": str, \"fixes\": [{\"i\": int, \"t\": str}]}.\n\n"
         f"notes={json.dumps(sample, ensure_ascii=False)}"
     )
@@ -88,6 +96,7 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
         "score": parsed.get("score"),
         "summary": parsed.get("summary", ""),
         "fixes_applied": applied,
+        "used_reference_lyrics": bool(ref_lyrics),
     }
     (folder / "review.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     return result

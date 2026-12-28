@@ -3,6 +3,7 @@ from pathlib import Path
 from app.models import CreateJobRequest, JobStatus
 from app.services.library import list_library_songs, parse_ultrastar_headers, promote_staging_to_library
 from app.services.metadata import clean_youtube_metadata
+from app.services.txt_cleanup import split_long_phrases
 from app.services.worker import JobManager
 
 
@@ -79,3 +80,17 @@ def test_clean_youtube_metadata() -> None:
     )
     assert artist2 == "Pierre Garnier"
     assert title2 == "Ceux qu'on était"
+
+
+def test_split_long_phrases(tmp_path: Path) -> None:
+    txt = tmp_path / "long.txt"
+    lines = ["#TITLE:Long\n"]
+    for i in range(18):
+        lines.append(f": {i * 4} 2 60 {' word' if i > 0 else 'word'}\n")
+    lines.append("E\n")
+    txt.write_text("".join(lines), encoding="utf-8")
+
+    splits = split_long_phrases(txt, max_notes=10, max_chars=40)
+    assert splits >= 1
+    content = txt.read_text(encoding="utf-8")
+    assert "\n- " in content

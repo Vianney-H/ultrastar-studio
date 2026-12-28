@@ -21,6 +21,7 @@ from app.services.gemini_review import review_song_lyrics
 from app.services.library import (
     delete_library_song,
     list_library_songs,
+    parse_ultrastar_headers,
     promote_staging_to_library,
     query_library_page,
     shift_song_gap,
@@ -293,8 +294,12 @@ async def api_shift_library_gap(folder_name: str, req: ShiftGapRequest) -> dict[
 @app.post("/api/library/{folder_name}/review")
 async def api_review_library_song(folder_name: str) -> dict[str, object]:
     song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    txt_files = list(song_dir.glob("*.txt"))
+    headers = parse_ultrastar_headers(txt_files[0]) if txt_files else {}
+    title = headers.get("TITLE") or folder_name
+    artist = headers.get("ARTIST") or ""
     try:
-        return await asyncio.to_thread(review_song_lyrics, song_dir, folder_name, "")
+        return await asyncio.to_thread(review_song_lyrics, song_dir, title, artist)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 from app.services.library import _find_song_dir, invalidate_library_cache
+from app.services.txt_cleanup import split_long_phrases
 
 HEADER_RE = re.compile(r"^#([A-Z0-9_]+):(.*)$")
 
@@ -129,8 +130,13 @@ def normalize_ultrastar_media(song_dir: Path) -> dict[str, object]:
                 out.append(line)
             txt_path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
+    splits_added = 0
+    for txt_path in target_dir.glob("*.txt"):
+        splits_added += split_long_phrases(txt_path)
+
     invalidate_library_cache()
     return {
         "audio_converted": audio_converted,
         "video_converted": video_converted,
+        "phrase_splits_added": splits_added,
     }
