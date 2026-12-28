@@ -154,6 +154,17 @@ async def api_retry_job(job_id: str) -> JobRecord:
     return job
 
 
+@app.post("/api/jobs/{job_id}/force-start", response_model=JobRecord)
+async def api_force_start_job(job_id: str) -> JobRecord:
+    try:
+        job = job_manager.force_start_job(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
+
+
 @app.get("/api/jobs/{job_id}/files/{file_path:path}")
 async def api_job_file(job_id: str, file_path: str) -> FileResponse:
     found = job_manager.get_job(job_id)

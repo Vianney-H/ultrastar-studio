@@ -56,6 +56,7 @@ class JobManager:
         self.staging_dir.mkdir(parents=True, exist_ok=True)
         self._queue: queue.Queue[str] = queue.Queue()
         self._lock = threading.Lock()
+        self._active_ids: set[str] = set()
         self._worker_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
 
@@ -175,6 +176,29 @@ class JobManager:
             return sanitize_folder_name(f"{job.artist} - {job.title}")
         return sanitize_folder_name(job.title)
 
+    def force_start_job(self, job_id: str) -> JobRecord | None:
+        """Start a queued job immediately in a parallel worker thread."""
+        with self._lock:
+            found = self.get_job(job_id)
+            if not found:
+                return None
+            job, job_dir = found
+            if job.status != JobStatus.QUEUED or job_id in self._active_ids:
+                raise ValueError(f"Job is not queued (status: {job.status.value})")
+            self._active_ids.add(job_id)
+            job.status = JobStatus.DOWNLOADING
+            job.progress = 5
+            job.step_label = "Démarrage forcé"
+            job.started_at = datetime.now(timezone.utc).isoformat()
+            self._write_job(job_dir, job)
+        threading.Thread(
+            target=self._process_job,
+            args=(job_id,),
+            name=f"ultrastar-force-{job_id}",
+            daemon=True,
+        ).start()
+        return job
+
     def _write_job(self, job_dir: Path, job: JobRecord) -> None:
         job.updated_at = datetime.now(timezone.utc).isoformat()
         job.files = _collect_relative_files(job_dir)
@@ -206,13 +230,26 @@ class JobManager:
             job_id = self._queue.get()
             if not job_id or self._stop_event.is_set():
                 continue
-            found = self.get_job(job_id)
-            if not found:
-                continue
-            job, job_dir = found
             with self._lock:
+                if job_id in self._active_ids:
+                    continue
+                found = self.get_job(job_id)
+                if not found:
+                    continue
+                job, job_dir = found
+                if job.status != JobStatus.QUEUED:
+                    continue
+                self._active_ids.add(job_id)
                 job.started_at = datetime.now(timezone.utc).isoformat()
                 self._write_job(job_dir, job)
+            self._process_job(job_id)
+
+    def _process_job(self, job_id: str) -> None:
+        try:
+            found = self.get_job(job_id)
+            if not found:
+                return
+            job, job_dir = found
             try:
                 processor = get_processor(job.driver)
                 processor.process(
@@ -245,3 +282,6 @@ class JobManager:
                     f"Erreur sur « {job.title} » : {exc}",
                     priority=7,
                 )
+        finally:
+            with self._lock:
+                self._active_ids.discard(job_id)

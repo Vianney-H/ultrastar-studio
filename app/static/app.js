@@ -263,6 +263,7 @@ async function refreshStaging() {
           <span class="status-pill ${statusClass}">${escapeHtml(job.status)} (${job.progress}%)</span>
           <div class="job-actions-btns">
             ${job.status === "ready" ? `<button class="success" data-action="quick-promote" type="button">Déplacer</button>` : ""}
+            ${job.status === "queued" ? `<button class="primary" data-action="quick-force" type="button">Forcer</button>` : ""}
             ${job.status === "failed" ? `<button class="primary" data-action="quick-retry" type="button">Relancer</button>` : ""}
             <button class="secondary" data-action="details" type="button">Détails</button>
           </div>
@@ -288,6 +289,15 @@ async function refreshStaging() {
       if (quickRetry) {
         quickRetry.addEventListener("click", async () => {
           await fetch(`/api/jobs/${job.id}/retry`, { method: "POST" });
+          await refreshStaging();
+        });
+      }
+
+      const quickForce = row.querySelector('[data-action="quick-force"]');
+      if (quickForce) {
+        quickForce.addEventListener("click", async () => {
+          quickForce.disabled = true;
+          await fetch(`/api/jobs/${job.id}/force-start`, { method: "POST" });
           await refreshStaging();
         });
       }
@@ -340,6 +350,7 @@ async function openJobModal(jobId) {
         : ""
     }
     <div class="actions">
+      ${job.status === "queued" ? `<button id="jm-force" class="primary" type="button">Forcer le démarrage</button>` : ""}
       ${job.status === "failed" ? `<button id="jm-retry" class="primary" type="button">Relancer</button>` : ""}
       ${txtFile ? `<button id="jm-btn-txt" class="secondary" type="button">Aperçu .txt</button>` : ""}
       ${job.files.includes("process.log") ? `<button id="jm-btn-log" class="secondary" type="button">Logs complets</button>` : ""}
@@ -372,6 +383,15 @@ async function openJobModal(jobId) {
   if (retryBtn) {
     retryBtn.addEventListener("click", async () => {
       await fetch(`/api/jobs/${job.id}/retry`, { method: "POST" });
+      await refreshStaging();
+    });
+  }
+
+  const forceBtn = document.getElementById("jm-force");
+  if (forceBtn) {
+    forceBtn.addEventListener("click", async () => {
+      forceBtn.disabled = true;
+      await fetch(`/api/jobs/${job.id}/force-start`, { method: "POST" });
       await refreshStaging();
     });
   }
