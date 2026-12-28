@@ -575,7 +575,16 @@ let libraryItems = [];
 let libraryTotal = 0;
 let libraryOffset = 0;
 let issuesOnly = false;
+let aiOnly = false;
 let filterTimer = null;
+
+document.getElementById("ai-filter-btn").addEventListener("click", () => {
+  aiOnly = !aiOnly;
+  const btn = document.getElementById("ai-filter-btn");
+  btn.classList.toggle("primary", aiOnly);
+  btn.classList.toggle("secondary", !aiOnly);
+  loadLibraryPage(false, false);
+});
 
 document.getElementById("issues-filter-btn").addEventListener("click", () => {
   issuesOnly = !issuesOnly;
@@ -598,11 +607,13 @@ async function loadLibraryPage(forceRefresh = false, append = false) {
       offset: String(libraryOffset),
       limit: String(PAGE_SIZE),
       issues_only: issuesOnly ? "true" : "false",
+      ai_only: aiOnly ? "true" : "false",
       refresh: forceRefresh ? "true" : "false",
     });
     const res = await fetch(`/api/library/page?${params.toString()}`);
     const data = await res.json();
     document.getElementById("library-count").textContent = data.total_all;
+    document.getElementById("ai-count").textContent = data.ai_count ?? 0;
     document.getElementById("issues-count").textContent = data.issues_count ?? 0;
     libraryTotal = data.total;
     libraryItems = append ? [...libraryItems, ...data.items] : data.items;
@@ -711,6 +722,7 @@ async function openSongModal(song) {
             <button class="secondary" data-lib-gap="500" type="button">+500ms</button>
             <button id="lib-review-btn" class="secondary" type="button">Revue IA (Gemini)</button>
             <button id="lib-norm-btn" class="secondary" type="button">Convertir MP3 / H.264</button>
+            <button id="lib-regen-btn" class="primary" type="button">Régénérer (.txt IA)</button>
           </div>
           <div id="lib-review-status" class="muted" style="margin-top:0.35rem;"></div>`
         : ""
@@ -811,6 +823,21 @@ async function openSongModal(song) {
         loadLibraryPage(true, false);
       } else {
         st.textContent = d.detail || "Erreur de conversion";
+      }
+    });
+  }
+
+  const libRegenBtn = document.getElementById("lib-regen-btn");
+  if (libRegenBtn) {
+    libRegenBtn.addEventListener("click", async () => {
+      if (!confirm(`Régénérer le .txt pour « ${song.artist} - ${song.title} » dans En cours ?`)) return;
+      libRegenBtn.disabled = true;
+      const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/regenerate`, { method: "POST" });
+      libRegenBtn.disabled = false;
+      if (r.ok) {
+        document.getElementById("modal-close").click();
+        await refreshStaging();
+        activateTab("staging");
       }
     });
   }

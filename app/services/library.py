@@ -26,6 +26,7 @@ def query_library_page(
     offset: int = 0,
     limit: int = 48,
     issues_only: bool = False,
+    ai_only: bool = False,
     force_refresh: bool = False,
 ) -> dict[str, object]:
     """Return a filtered, paginated slice of the cached UltraStar library."""
@@ -34,6 +35,8 @@ def query_library_page(
     filtered = songs
     if issues_only:
         filtered = [s for s in filtered if s.issues]
+    if ai_only:
+        filtered = [s for s in filtered if s.ai_generated]
     if needle:
         filtered = [
             s
@@ -42,10 +45,12 @@ def query_library_page(
         ]
     total = len(filtered)
     issues_count = sum(1 for s in songs if s.issues)
+    ai_count = sum(1 for s in songs if s.ai_generated)
     slice_items = filtered[offset : offset + limit]
     return {
         "total_all": len(songs),
         "issues_count": issues_count,
+        "ai_count": ai_count,
         "total": total,
         "offset": offset,
         "items": slice_items,

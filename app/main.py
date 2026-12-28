@@ -248,9 +248,12 @@ async def api_list_library_page(
     offset: int = Query(0, ge=0),
     limit: int = Query(48, ge=1, le=200),
     issues_only: bool = False,
+    ai_only: bool = False,
     refresh: bool = False,
 ) -> dict[str, object]:
-    return await asyncio.to_thread(query_library_page, q, offset, limit, issues_only, refresh)
+    return await asyncio.to_thread(
+        query_library_page, q, offset, limit, issues_only, ai_only, refresh
+    )
 
 
 @app.get("/api/library/{folder_name}/files/{file_path:path}")
@@ -311,6 +314,32 @@ async def api_normalize_library_song(folder_name: str) -> dict[str, object]:
         return await asyncio.to_thread(normalize_ultrastar_media, song_dir)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/api/library/{folder_name}/regenerate", response_model=JobRecord, status_code=201)
+async def api_regenerate_library_song(folder_name: str) -> JobRecord:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    txt_files = list(song_dir.glob("*.txt"))
+    headers = parse_ultrastar_headers(txt_files[0]) if txt_files else {}
+    title = headers.get("TITLE") or folder_name
+    artist = headers.get("ARTIST") or ""
+    video_url = (headers.get("VIDEOURL") or "").strip()
+
+    if not video_url:
+        query = f"{artist} - {title}".strip(" -")
+        results = await search_youtube(query, max_results=1)
+        if not results:
+            raise HTTPException(status_code=404, detail="Aucune vidéo YouTube trouvée pour régénérer")
+        video_url = results[0].url
+
+    return job_manager.create_job(
+        CreateJobRequest(
+            query=f"{artist} - {title}".strip(" -"),
+            youtube_url=video_url,
+            title=title,
+            artist=artist or None,
+        )
+    )
 
 
 def _safe_resolve_dir(base: Path, name: str) -> Path:
