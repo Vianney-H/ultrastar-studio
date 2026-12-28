@@ -642,6 +642,82 @@ refreshStaging();
 loadLibraryPage(false, false);
 setInterval(refreshStaging, 3000);
 
+/* --- Settings Modal --- */
+const settingsModal = document.getElementById("settings-modal");
+
+document.getElementById("settings-btn").addEventListener("click", async () => {
+  const statusEl = document.getElementById("settings-status");
+  statusEl.textContent = "";
+  const res = await fetch("/api/settings");
+  if (res.ok) {
+    const s = await res.json();
+    document.getElementById("set-driver").value = s.processor_driver || "ultrasinger_local";
+    document.getElementById("set-whisper").value = s.whisper_model || "small";
+    document.getElementById("set-force-cpu").checked = Boolean(s.force_cpu);
+    document.getElementById("set-gotify-url").value = s.gotify_url || "";
+    document.getElementById("set-gotify-token").value = "";
+    document.getElementById("set-gotify-token").placeholder = s.gotify_token_set
+      ? "•••••• (configuré — laisser vide pour conserver)"
+      : "Token d'application Gotify";
+    document.getElementById("set-modal-url").value = s.modal_endpoint_url || "";
+    document.getElementById("set-modal-token").value = "";
+    document.getElementById("set-modal-token").placeholder = s.modal_auth_token_set
+      ? "•••••• (configuré — laisser vide pour conserver)"
+      : "Laisser vide si non utilisé";
+  }
+  settingsModal.classList.remove("hidden");
+});
+
+document.getElementById("settings-close").addEventListener("click", () => {
+  settingsModal.classList.add("hidden");
+});
+settingsModal.addEventListener("click", (e) => {
+  if (e.target.id === "settings-modal") settingsModal.classList.add("hidden");
+});
+
+async function saveSettingsForm() {
+  const payload = {
+    processor_driver: document.getElementById("set-driver").value,
+    whisper_model: document.getElementById("set-whisper").value,
+    force_cpu: document.getElementById("set-force-cpu").checked,
+    gotify_url: document.getElementById("set-gotify-url").value.trim(),
+    modal_endpoint_url: document.getElementById("set-modal-url").value.trim(),
+  };
+  const gTok = document.getElementById("set-gotify-token").value.trim();
+  if (gTok) payload.gotify_token = gTok;
+  const mTok = document.getElementById("set-modal-token").value.trim();
+  if (mTok) payload.modal_auth_token = mTok;
+
+  const r = await fetch("/api/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return r.ok;
+}
+
+document.getElementById("settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const st = document.getElementById("settings-status");
+  st.textContent = "Enregistrement...";
+  if (await saveSettingsForm()) {
+    st.textContent = "Paramètres enregistrés.";
+    loadHealth();
+  } else {
+    st.textContent = "Erreur lors de l'enregistrement.";
+  }
+});
+
+document.getElementById("test-gotify-btn").addEventListener("click", async () => {
+  const st = document.getElementById("settings-status");
+  st.textContent = "Sauvegarde et envoi du test Gotify...";
+  await saveSettingsForm();
+  const res = await fetch("/api/settings/test-gotify", { method: "POST" });
+  const data = await res.json();
+  st.textContent = data.ok ? `OK : ${data.detail}` : `Échec : ${data.detail}`;
+  st.style.color = data.ok ? "#86efac" : "#fca5a5";
+});
+
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }

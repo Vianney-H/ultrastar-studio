@@ -137,7 +137,7 @@
 
     /* Mobile-first forms & buttons */
     .search-row { display: flex; flex-direction: column; gap: 0.55rem; }
-    input[type="text"] {
+    input[type="text"], input[type="password"], select {
       width: 100%;
       min-height: 44px;
       padding: 0.65rem 0.9rem;
@@ -149,7 +149,9 @@
       outline: none;
       transition: border-color 0.15s ease;
     }
-    input[type="text"]:focus { border-color: var(--accent); }
+    input[type="text"]:focus, input[type="password"]:focus, select:focus { border-color: var(--accent); }
+    .form-field { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.75rem; }
+    .form-field label { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
 
     button { font-family: inherit; transition: opacity 0.15s ease, transform 0.1s ease; }
     button:active { transform: scale(0.98); }
@@ -459,7 +461,10 @@
           <div class="muted" style="font-size:0.72rem;">Karaoké IA &amp; Bibliothèque</div>
         </div>
       </div>
-      <span id="driver-badge" class="badge">driver: ...</span>
+      <div style="display:flex; align-items:center; gap:0.5rem;">
+        <span id="driver-badge" class="badge">driver: ...</span>
+        <button id="settings-btn" class="secondary" type="button" style="min-height:34px; padding:0.35rem 0.7rem; font-size:0.82rem;" title="Paramètres">⚙ Paramètres</button>
+      </div>
     </div>
   </header>
 
@@ -534,6 +539,64 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=8"></script>
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h2 style="margin:0; font-size:1.05rem;">Paramètres</h2>
+          <div class="muted">Sauvegardés dans /data/staging/settings.json</div>
+        </div>
+        <button id="settings-close" class="secondary" type="button">Fermer</button>
+      </div>
+      <form id="settings-form">
+        <div class="form-field">
+          <label for="set-driver">Driver de traitement</label>
+          <select id="set-driver">
+            <option value="ultrasinger_local">ultrasinger_local (Local)</option>
+            <option value="modal_gpu">modal_gpu (Modal.com T4)</option>
+          </select>
+        </div>
+        <div class="form-field">
+          <label for="set-whisper">Modèle Whisper</label>
+          <select id="set-whisper">
+            <option value="tiny">tiny (très rapide)</option>
+            <option value="base">base (rapide)</option>
+            <option value="small">small (recommandé)</option>
+            <option value="medium">medium (précis, lent sur CPU)</option>
+            <option value="large">large (très lent sur CPU)</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.9rem;">
+          <input id="set-force-cpu" type="checkbox" style="width:18px; height:18px;" />
+          <label for="set-force-cpu" class="muted" style="cursor:pointer;">Forcer l'exécution CPU (--force_cpu)</label>
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border); margin:0.9rem 0;" />
+        <div class="form-field">
+          <label for="set-gotify-url">Gotify URL</label>
+          <input id="set-gotify-url" type="text" placeholder="http://192.168.1.194:8185" />
+        </div>
+        <div class="form-field">
+          <label for="set-gotify-token">Gotify App Token (laisser vide pour conserver)</label>
+          <input id="set-gotify-token" type="password" placeholder="Token d'application Gotify (15 caractères)" />
+        </div>
+        <hr style="border:none; border-top:1px solid var(--border); margin:0.9rem 0;" />
+        <div class="form-field">
+          <label for="set-modal-url">Modal Endpoint URL (si modal_gpu)</label>
+          <input id="set-modal-url" type="text" placeholder="https://...modal.run" />
+        </div>
+        <div class="form-field">
+          <label for="set-modal-token">Modal Auth Token (optionnel)</label>
+          <input id="set-modal-token" type="password" placeholder="Laisser vide pour conserver" />
+        </div>
+        <div class="actions">
+          <button class="primary" type="submit">Enregistrer</button>
+          <button id="test-gotify-btn" class="secondary" type="button">Tester Gotify</button>
+        </div>
+        <div id="settings-status" class="muted" style="margin-top:0.55rem;"></div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

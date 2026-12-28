@@ -74,3 +74,13 @@ class UpdateSongMetadataRequest(BaseModel):
     title: Optional[str] = None
     artist: Optional[str] = None
     language: Optional[str] = None
+
+
+class UpdateSettingsRequest(BaseModel):
+    processor_driver: Optional[str] = None
+    whisper_model: Optional[str] = None
+    force_cpu: Optional[bool] = None
+    gotify_url: Optional[str] = None
+    gotify_token: Optional[str] = None
+    modal_endpoint_url: Optional[str] = None
+    modal_auth_token: Optional[str] = None

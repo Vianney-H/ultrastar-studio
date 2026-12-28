@@ -12,6 +12,7 @@ from app.models import (
     JobRecord,
     JobStatus,
     LibrarySong,
+    UpdateSettingsRequest,
     UpdateSongMetadataRequest,
     YouTubeSearchResult,
 )
@@ -21,6 +22,12 @@ from app.services.library import (
     promote_staging_to_library,
     query_library_page,
     update_library_song_metadata,
+)
+from app.services.notify import send_gotify
+from app.services.runtime_settings import (
+    get_public_settings,
+    load_runtime_settings,
+    save_runtime_settings,
 )
 from app.services.usdb import check_usdb
 from app.services.worker import JobManager
@@ -34,6 +41,7 @@ job_manager = JobManager()
 async def lifespan(_: FastAPI):
     settings.staging_dir.mkdir(parents=True, exist_ok=True)
     settings.library_dir.mkdir(parents=True, exist_ok=True)
+    load_runtime_settings()
     job_manager.start()
     asyncio.create_task(asyncio.to_thread(list_library_songs, None, False))
     yield
@@ -74,6 +82,29 @@ async def service_worker() -> FileResponse:
 @app.get("/api/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "driver": settings.processor_driver}
+
+
+@app.get("/api/settings")
+async def api_get_settings() -> dict[str, object]:
+    return get_public_settings()
+
+
+@app.patch("/api/settings")
+async def api_update_settings(req: UpdateSettingsRequest) -> dict[str, object]:
+    updates = req.model_dump(exclude_none=True)
+    save_runtime_settings(updates)
+    return get_public_settings()
+
+
+@app.post("/api/settings/test-gotify")
+async def api_test_gotify() -> dict[str, object]:
+    ok, detail = await asyncio.to_thread(
+        send_gotify,
+        "UltraStar Studio — Test",
+        "Les notifications Gotify fonctionnent !",
+        5,
+    )
+    return {"ok": ok, "detail": detail}
 
 
 @app.get("/api/search", response_model=list[YouTubeSearchResult])
