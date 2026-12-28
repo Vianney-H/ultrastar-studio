@@ -13,8 +13,9 @@ EDITABLE_FIELDS = {
     "gotify_token",
     "modal_endpoint_url",
     "modal_auth_token",
+    "gemini_api_key",
 }
-SECRET_FIELDS = {"gotify_token", "modal_auth_token"}
+SECRET_FIELDS = {"gotify_token", "modal_auth_token", "gemini_api_key"}
 
 
 def _settings_path() -> Path:
@@ -85,4 +86,5 @@ def get_public_settings() -> dict[str, Any]:
         "gotify_token_set": bool(settings.gotify_token.strip()),
         "modal_endpoint_url": settings.modal_endpoint_url,
         "modal_auth_token_set": bool(settings.modal_auth_token.strip()),
+        "gemini_api_key_set": bool(settings.gemini_api_key.strip()),
     }

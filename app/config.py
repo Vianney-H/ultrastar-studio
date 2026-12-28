@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     gotify_token: str = ""
     modal_endpoint_url: str = ""
     modal_auth_token: str = ""
+    gemini_api_key: str = ""
 
 
 settings = Settings()

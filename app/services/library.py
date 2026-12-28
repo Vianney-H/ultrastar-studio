@@ -206,7 +206,7 @@ def promote_staging_to_library(
 
     dest.mkdir(parents=True, exist_ok=True)
     for item in source_dir.iterdir():
-        if item.name in {"status.json", "process.log", "cache"}:
+        if item.name in {"status.json", "process.log", "review.json", "cache"}:
             continue
         shutil.move(str(item), str(dest / item.name))
 

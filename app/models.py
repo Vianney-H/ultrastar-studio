@@ -10,6 +10,7 @@ class JobStatus(str, Enum):
     SEPARATING = "separating"
     TRANSCRIBING = "transcribing"
     PITCHING = "pitching"
+    REVIEWING = "reviewing"
     READY = "ready"
     FAILED = "failed"
 
@@ -90,3 +91,4 @@ class UpdateSettingsRequest(BaseModel):
     gotify_token: Optional[str] = None
     modal_endpoint_url: Optional[str] = None
     modal_auth_token: Optional[str] = None
+    gemini_api_key: Optional[str] = None

@@ -438,11 +438,13 @@ async function openJobModal(jobId) {
     }
     <div class="actions">
       ${job.status === "queued" ? `<button id="jm-force" class="primary" type="button">Forcer le démarrage</button>` : ""}
+      ${job.status === "ready" ? `<button id="jm-review" class="secondary" type="button">Revue IA (Gemini)</button>` : ""}
       ${job.status === "failed" ? `<button id="jm-retry" class="primary" type="button">Relancer</button>` : ""}
       ${txtFile ? `<button id="jm-btn-txt" class="secondary" type="button">Aperçu .txt</button>` : ""}
       ${job.files.includes("process.log") ? `<button id="jm-btn-log" class="secondary" type="button">Logs complets</button>` : ""}
       <button id="jm-delete" class="danger" type="button">Supprimer</button>
     </div>
+    <div id="jm-review-status" class="muted" style="margin-top:0.45rem;"></div>
     <div id="jm-preview" style="margin-top:0.75rem;"></div>
   `;
 
@@ -497,6 +499,24 @@ async function openJobModal(jobId) {
       forceBtn.disabled = true;
       await fetch(`/api/jobs/${job.id}/force-start`, { method: "POST" });
       await refreshStaging();
+    });
+  }
+
+  const reviewBtn = document.getElementById("jm-review");
+  if (reviewBtn) {
+    reviewBtn.addEventListener("click", async () => {
+      const st = document.getElementById("jm-review-status");
+      reviewBtn.disabled = true;
+      st.textContent = "Revue Gemini en cours...";
+      const r = await fetch(`/api/jobs/${job.id}/review`, { method: "POST" });
+      const d = await r.json();
+      reviewBtn.disabled = false;
+      if (r.ok && !d.skipped) {
+        st.textContent = `Score ${d.score}/10 • ${d.fixes_applied} correction(s) • ${d.summary}`;
+        if (txtFile) loadJobPreview(job.id, txtFile, false);
+      } else {
+        st.textContent = d.reason || d.detail || "Revue ignorée";
+      }
     });
   }
 
@@ -689,7 +709,9 @@ async function openSongModal(song) {
             <button class="secondary" data-lib-gap="-100" type="button">-100ms</button>
             <button class="secondary" data-lib-gap="100" type="button">+100ms</button>
             <button class="secondary" data-lib-gap="500" type="button">+500ms</button>
-          </div>`
+            <button id="lib-review-btn" class="secondary" type="button">Revue IA (Gemini)</button>
+          </div>
+          <div id="lib-review-status" class="muted" style="margin-top:0.35rem;"></div>`
         : ""
     }
     <form id="modal-edit-form" style="margin-top:0.85rem;">
@@ -757,6 +779,23 @@ async function openSongModal(song) {
     });
   });
 
+  const libReviewBtn = document.getElementById("lib-review-btn");
+  if (libReviewBtn) {
+    libReviewBtn.addEventListener("click", async () => {
+      const st = document.getElementById("lib-review-status");
+      libReviewBtn.disabled = true;
+      st.textContent = "Revue Gemini en cours...";
+      const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/review`, { method: "POST" });
+      const d = await r.json();
+      libReviewBtn.disabled = false;
+      if (r.ok && !d.skipped) {
+        st.textContent = `Score ${d.score}/10 • ${d.fixes_applied} correction(s) • ${d.summary}`;
+      } else {
+        st.textContent = d.reason || d.detail || "Revue ignorée";
+      }
+    });
+  }
+
   if (song.txt_file) {
     try {
       const res = await fetch(
@@ -814,6 +853,10 @@ document.getElementById("settings-btn").addEventListener("click", async () => {
     document.getElementById("set-modal-token").placeholder = s.modal_auth_token_set
       ? "•••••• (configuré — laisser vide pour conserver)"
       : "Laisser vide si non utilisé";
+    document.getElementById("set-gemini-key").value = "";
+    document.getElementById("set-gemini-key").placeholder = s.gemini_api_key_set
+      ? "•••••• (configuré — laisser vide pour conserver)"
+      : "AIza... (laisser vide si non utilisé)";
   }
   settingsModal.classList.remove("hidden");
 });
@@ -837,6 +880,8 @@ async function saveSettingsForm() {
   if (gTok) payload.gotify_token = gTok;
   const mTok = document.getElementById("set-modal-token").value.trim();
   if (mTok) payload.modal_auth_token = mTok;
+  const gKey = document.getElementById("set-gemini-key").value.trim();
+  if (gKey) payload.gemini_api_key = gKey;
 
   const r = await fetch("/api/settings", {
     method: "PATCH",

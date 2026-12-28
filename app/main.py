@@ -17,6 +17,7 @@ from app.models import (
     UpdateSongMetadataRequest,
     YouTubeSearchResult,
 )
+from app.services.gemini_review import review_song_lyrics
 from app.services.library import (
     delete_library_song,
     list_library_songs,
@@ -212,6 +213,18 @@ async def api_shift_job_gap(job_id: str, req: ShiftGapRequest) -> dict[str, int]
     return {"gap": new_gap}
 
 
+@app.post("/api/jobs/{job_id}/review")
+async def api_review_job(job_id: str) -> dict[str, object]:
+    found = job_manager.get_job(job_id)
+    if not found:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job, job_dir = found
+    try:
+        return await asyncio.to_thread(review_song_lyrics, job_dir, job.title, job.artist or "")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/jobs/{job_id}/files/{file_path:path}")
 async def api_job_file(job_id: str, file_path: str) -> FileResponse:
     found = job_manager.get_job(job_id)
@@ -274,6 +287,15 @@ async def api_shift_library_gap(folder_name: str, req: ShiftGapRequest) -> dict[
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"gap": new_gap}
+
+
+@app.post("/api/library/{folder_name}/review")
+async def api_review_library_song(folder_name: str) -> dict[str, object]:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    try:
+        return await asyncio.to_thread(review_song_lyrics, song_dir, folder_name, "")
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def _safe_resolve_dir(base: Path, name: str) -> Path:

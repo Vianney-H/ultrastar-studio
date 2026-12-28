@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.config import settings
 from app.models import CreateJobRequest, JobRecord, JobStatus
+from app.services.gemini_review import review_song_lyrics
 from app.services.library import sanitize_folder_name
 from app.services.metadata import clean_youtube_metadata
 from app.services.notify import send_gotify
@@ -259,6 +260,17 @@ class JobManager:
                         job_id, st, pct, lbl
                     ),
                 )
+                if settings.gemini_api_key.strip():
+                    self._update_status(
+                        job_id,
+                        JobStatus.REVIEWING,
+                        95,
+                        "Revue IA des paroles (Gemini)",
+                    )
+                    try:
+                        review_song_lyrics(job_dir, job.title, job.artist or "")
+                    except Exception:
+                        pass
                 self._update_status(
                     job_id,
                     JobStatus.READY,
