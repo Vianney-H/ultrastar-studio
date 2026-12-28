@@ -19,6 +19,7 @@ from app.services.library import (
     delete_library_song,
     list_library_songs,
     promote_staging_to_library,
+    query_library_page,
     update_library_song_metadata,
 )
 from app.services.usdb import check_usdb
@@ -34,6 +35,7 @@ async def lifespan(_: FastAPI):
     settings.staging_dir.mkdir(parents=True, exist_ok=True)
     settings.library_dir.mkdir(parents=True, exist_ok=True)
     job_manager.start()
+    asyncio.create_task(asyncio.to_thread(list_library_songs, None, False))
     yield
     job_manager.stop()
 
@@ -165,6 +167,16 @@ async def api_job_file(job_id: str, file_path: str) -> FileResponse:
 @app.get("/api/library", response_model=list[LibrarySong])
 async def api_list_library(refresh: bool = False) -> list[LibrarySong]:
     return await asyncio.to_thread(list_library_songs, None, refresh)
+
+
+@app.get("/api/library/page")
+async def api_list_library_page(
+    q: str = "",
+    offset: int = Query(0, ge=0),
+    limit: int = Query(48, ge=1, le=200),
+    refresh: bool = False,
+) -> dict[str, object]:
+    return await asyncio.to_thread(query_library_page, q, offset, limit, refresh)
 
 
 @app.get("/api/library/{folder_name}/files/{file_path:path}")

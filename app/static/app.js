@@ -1,15 +1,27 @@
 const tabs = document.querySelectorAll(".tab-btn");
 const panels = document.querySelectorAll(".tab-panel");
 const PAGE_SIZE = 48;
+const VALID_TABS = new Set(["import", "staging", "library"]);
+
+function activateTab(tabName) {
+  const target = VALID_TABS.has(tabName) ? tabName : "import";
+  tabs.forEach((b) => b.classList.toggle("active", b.dataset.tab === target));
+  panels.forEach((p) => p.classList.toggle("hidden", p.id !== `tab-${target}`));
+  localStorage.setItem("ultrastar_tab", target);
+  if (window.location.hash !== `#${target}`) {
+    history.replaceState(null, "", `#${target}`);
+  }
+}
 
 tabs.forEach((btn) => {
-  btn.addEventListener("click", () => {
-    tabs.forEach((b) => b.classList.remove("active"));
-    panels.forEach((p) => p.classList.add("hidden"));
-    btn.classList.add("active");
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.remove("hidden");
-  });
+  btn.addEventListener("click", () => activateTab(btn.dataset.tab));
 });
+
+const initialHash = window.location.hash.replace("#", "");
+const initialTab = VALID_TABS.has(initialHash)
+  ? initialHash
+  : localStorage.getItem("ultrastar_tab") || "import";
+activateTab(initialTab);
 
 function formatDuration(seconds) {
   if (!seconds) return "—";
@@ -71,6 +83,7 @@ async function loadHealth() {
   }
 }
 
+/* --- New Import / Search --- */
 document.getElementById("search-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = document.getElementById("search-input").value.trim();
@@ -84,13 +97,28 @@ document.getElementById("search-form").addEventListener("submit", async (e) => {
   usdbEl.innerHTML = "";
   resultsEl.innerHTML = "";
 
+  const cleanQuery = q.replace(/https?:\/\/\S+/g, "").trim();
+  if (cleanQuery.length >= 3) {
+    fetch(`/api/library/page?q=${encodeURIComponent(cleanQuery)}&limit=3`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.total > 0) {
+          const preview = data.items
+            .map((m) => `${escapeHtml(m.artist)} — ${escapeHtml(m.title)}`)
+            .join(", ");
+          dupEl.innerHTML = `<div class="warn-box">Déjà dans ta bibliothèque (${data.total}) : ${preview}${data.total > 3 ? "…" : ""}</div>`;
+        }
+      })
+      .catch(() => {});
+  }
+
   fetch(`/api/usdb/check?q=${encodeURIComponent(q)}`)
     .then((r) => (r.ok ? r.json() : null))
     .then((usdb) => {
       if (!usdb || !usdb.search_url) return;
       const matchesHtml =
         usdb.matches && usdb.matches.length
-          ? ` — <strong>${usdb.matches.length} résultat(s) trouvé(s)</strong> : ` +
+          ? ` — <strong>${usdb.matches.length} résultat(s)</strong> : ` +
             usdb.matches
               .slice(0, 3)
               .map(
@@ -102,25 +130,6 @@ document.getElementById("search-form").addEventListener("submit", async (e) => {
       usdbEl.innerHTML = `<div class="muted" style="margin-top:0.45rem;">USDB : <a href="${escapeHtml(usdb.search_url)}" target="_blank" rel="noopener" style="color:var(--accent);">Vérifier sur usdb.animux.de</a>${matchesHtml}</div>`;
     })
     .catch(() => {});
-
-  const tokens = q
-    .toLowerCase()
-    .replace(/https?:\/\/\S+/g, "")
-    .split(/[^a-z0-9àâäéèêëîïôöùûüç]+/i)
-    .filter((t) => t.length >= 3);
-  if (tokens.length && allLibrarySongs.length) {
-    const matches = allLibrarySongs.filter((s) => {
-      const hay = `${s.artist} ${s.title}`.toLowerCase();
-      return tokens.every((t) => hay.includes(t));
-    });
-    if (matches.length) {
-      const preview = matches
-        .slice(0, 3)
-        .map((m) => `${escapeHtml(m.artist)} — ${escapeHtml(m.title)}`)
-        .join(", ");
-      dupEl.innerHTML = `<div class="warn-box">Déjà dans ta bibliothèque (${matches.length}) : ${preview}${matches.length > 3 ? "…" : ""}</div>`;
-    }
-  }
 
   try {
     const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
@@ -160,20 +169,19 @@ async function createJob(query, item) {
   });
   if (res.ok) {
     await refreshStaging();
-    document.querySelector('[data-tab="staging"]').click();
+    activateTab("staging");
   }
 }
 
-async function refreshStaging() {
-  // Don't re-render if user is actively typing in a rename input or playing media
-  const active = document.activeElement;
-  if (active && active.closest("#staging-list") && active.tagName === "INPUT") {
-    return;
-  }
+/* --- Synthetic Staging List + Detail Modal --- */
+let latestJobs = [];
+let openJobId = null;
 
+async function refreshStaging() {
   try {
     const res = await fetch("/api/jobs");
     const jobs = await res.json();
+    latestJobs = jobs;
     document.getElementById("staging-count").textContent = jobs.length;
     const container = document.getElementById("staging-list");
 
@@ -182,150 +190,263 @@ async function refreshStaging() {
       return;
     }
 
-    container.innerHTML = "";
     const readyCount = jobs.filter((j) => j.status === "ready").length;
-    if (readyCount >= 2) {
-      const bar = document.createElement("div");
-      bar.className = "card";
-      bar.style.display = "flex";
-      bar.style.justifyContent = "space-between";
-      bar.style.alignItems = "center";
-      bar.style.gap = "0.75rem";
-      bar.style.flexWrap = "wrap";
-      bar.innerHTML = `
-        <span class="muted"><strong>${readyCount}</strong> chansons prêtes à être déplacées</span>
-        <button class="success" type="button" id="promote-all-btn">Tout déplacer vers la bibliothèque (${readyCount})</button>
-      `;
-      bar.querySelector("#promote-all-btn").addEventListener("click", async () => {
+    const activeCount = jobs.filter((j) =>
+      ["downloading", "separating", "transcribing", "pitching"].includes(j.status)
+    ).length;
+    const queuedCount = jobs.filter((j) => j.status === "queued").length;
+    const failedCount = jobs.filter((j) => j.status === "failed").length;
+
+    container.innerHTML = "";
+
+    const summary = document.createElement("div");
+    summary.className = "card staging-summary";
+    summary.innerHTML = `
+      <div class="muted">
+        <strong>${readyCount}</strong> prêt(s) •
+        <strong>${activeCount}</strong> en cours •
+        <strong>${queuedCount}</strong> en file
+        ${failedCount ? ` • <span style="color:#fca5a5;"><strong>${failedCount}</strong> échec(s)</span>` : ""}
+      </div>
+      ${readyCount >= 1 ? `<button class="success" type="button" id="promote-all-btn">Tout déplacer (${readyCount})</button>` : ""}
+    `;
+    const promoteAllBtn = summary.querySelector("#promote-all-btn");
+    if (promoteAllBtn) {
+      promoteAllBtn.addEventListener("click", async () => {
+        promoteAllBtn.disabled = true;
+        promoteAllBtn.textContent = "Déplacement...";
         const r = await fetch("/api/jobs/promote-ready", { method: "POST" });
         if (r.ok) {
-          await Promise.all([refreshStaging(), refreshLibrary(true)]);
+          await Promise.all([refreshStaging(), loadLibraryPage(true)]);
         }
       });
-      container.appendChild(bar);
     }
-    jobs.forEach((job) => {
-      const card = document.createElement("div");
-      card.className = "card";
-      const statusClass =
-        job.status === "ready" ? "status-ready" : job.status === "failed" ? "status-failed" : "";
-      const txtFile = job.files.find((f) => f.toLowerCase().endsWith(".txt"));
-      const coverFile = job.files.find((f) => /\.(jpg|jpeg|png|webp)$/i.test(f));
-      const audioFile = job.files.find((f) => /\.(mp3|ogg|wav|m4a|opus)$/i.test(f));
-      const videoFile = job.files.find((f) => /\.(mp4|webm|mkv)$/i.test(f));
-      const defaultTarget = job.artist ? `${job.artist} - ${job.title}` : job.title;
+    container.appendChild(summary);
 
+    jobs.forEach((job) => {
+      const row = document.createElement("div");
+      row.className = "job-row";
+      const statusClass =
+        job.status === "ready"
+          ? "status-ready"
+          : job.status === "failed"
+          ? "status-failed"
+          : job.status === "queued"
+          ? "status-queued"
+          : "";
+      const coverFile = job.files.find((f) => /\.(jpg|jpeg|png|webp)$/i.test(f));
       const thumbHtml = coverFile
         ? `<img class="mini-thumb" src="/api/jobs/${job.id}/files/${encodePath(coverFile)}" alt="" loading="lazy" />`
         : `<div class="mini-thumb">♪</div>`;
 
-      card.innerHTML = `
-        <div class="staging-head">
-          <div class="staging-left">
-            ${thumbHtml}
-            <div style="min-width:0;">
-              <strong style="word-break:break-word;">${escapeHtml(job.title)}</strong>
-              <div class="muted" style="word-break:break-all;">Dossier : <code>${escapeHtml(job.folder_name)}</code></div>
-            </div>
+      row.innerHTML = `
+        ${thumbHtml}
+        <div class="job-main">
+          <div class="job-title-line">
+            <span class="job-title">${escapeHtml(job.title)}</span>
+            ${job.artist ? `<span class="muted">— ${escapeHtml(job.artist)}</span>` : ""}
           </div>
-          <span class="badge ${statusClass}">${escapeHtml(job.status)} (${job.progress}%)</span>
+          <div class="job-sub">
+            <span>${escapeHtml(job.step_label)}</span>
+            <span>•</span>
+            <span>${escapeHtml(formatJobTiming(job))}</span>
+          </div>
+          ${
+            job.status !== "ready" && job.status !== "queued"
+              ? `<div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>`
+              : ""
+          }
         </div>
-        <div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>
-        <div class="muted">${escapeHtml(job.step_label)}</div>
-        <div class="muted" style="font-size:0.8rem; margin-top:0.2rem;">${escapeHtml(formatJobTiming(job))}</div>
-        ${job.last_log_line ? `<div class="log-line" title="${escapeHtml(job.last_log_line)}">${escapeHtml(job.last_log_line)}</div>` : ""}
-        ${job.error ? `<div class="status-failed" style="margin-top:0.5rem;">${escapeHtml(job.error)}</div>` : ""}
-        ${
-          job.status === "ready" && (audioFile || videoFile)
-            ? `<div class="media-box">
-                ${audioFile ? `<audio controls preload="none" src="/api/jobs/${job.id}/files/${encodePath(audioFile)}"></audio>` : ""}
-                ${videoFile ? `<details style="margin-top:0.4rem;"><summary class="muted" style="cursor:pointer;">Aperçu vidéo</summary><video controls preload="none" style="margin-top:0.4rem;" src="/api/jobs/${job.id}/files/${encodePath(videoFile)}"></video></details>` : ""}
-              </div>`
-            : ""
-        }
-        ${
-          job.status === "ready"
-            ? `<div class="promote-row">
-                <input type="text" data-role="target-name" value="${escapeHtml(defaultTarget)}" placeholder="Nom du dossier cible (Artiste - Titre)" />
-                <button class="success" data-action="promote" type="button">Déplacer vers la bibliothèque</button>
-              </div>`
-            : ""
-        }
-        <div class="actions">
-          ${job.status === "failed" ? `<button class="primary" data-action="retry" type="button">Relancer</button>` : ""}
-          ${txtFile ? `<button class="secondary" data-action="preview-txt" type="button">Aperçu .txt</button>` : ""}
-          ${job.files.includes("process.log") ? `<button class="secondary" data-action="preview-log" type="button">Voir log</button>` : ""}
-          <button class="danger" data-action="delete" type="button">Supprimer</button>
+        <div class="job-actions">
+          <span class="status-pill ${statusClass}">${escapeHtml(job.status)} (${job.progress}%)</span>
+          ${job.status === "ready" ? `<button class="success" data-action="quick-promote" type="button">Déplacer</button>` : ""}
+          ${job.status === "failed" ? `<button class="primary" data-action="quick-retry" type="button">Relancer</button>` : ""}
+          <button class="secondary" data-action="details" type="button">Détails</button>
         </div>
-        <div class="preview-area"></div>
       `;
 
-      const promoteBtn = card.querySelector('[data-action="promote"]');
-      if (promoteBtn) {
-        promoteBtn.addEventListener("click", async () => {
-          const targetName = card.querySelector('[data-role="target-name"]').value.trim();
-          const qs = targetName ? `?folder_name=${encodeURIComponent(targetName)}` : "";
-          const r = await fetch(`/api/jobs/${job.id}/promote${qs}`, { method: "POST" });
-          if (r.ok) {
-            await Promise.all([refreshStaging(), refreshLibrary(true)]);
-          }
+      row.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        openJobModal(job.id);
+      });
+      row.querySelector('[data-action="details"]').addEventListener("click", () => openJobModal(job.id));
+
+      const quickPromote = row.querySelector('[data-action="quick-promote"]');
+      if (quickPromote) {
+        quickPromote.addEventListener("click", async () => {
+          quickPromote.disabled = true;
+          const r = await fetch(`/api/jobs/${job.id}/promote`, { method: "POST" });
+          if (r.ok) await Promise.all([refreshStaging(), loadLibraryPage(true)]);
         });
       }
 
-      const retryBtn = card.querySelector('[data-action="retry"]');
-      if (retryBtn) {
-        retryBtn.addEventListener("click", async () => {
+      const quickRetry = row.querySelector('[data-action="quick-retry"]');
+      if (quickRetry) {
+        quickRetry.addEventListener("click", async () => {
           await fetch(`/api/jobs/${job.id}/retry`, { method: "POST" });
           await refreshStaging();
         });
       }
 
-      const txtBtn = card.querySelector('[data-action="preview-txt"]');
-      if (txtBtn) {
-        txtBtn.addEventListener("click", () => toggleFilePreview(card, job.id, txtFile));
-      }
-
-      const logBtn = card.querySelector('[data-action="preview-log"]');
-      if (logBtn) {
-        logBtn.addEventListener("click", () => toggleFilePreview(card, job.id, "process.log"));
-      }
-
-      card.querySelector('[data-action="delete"]').addEventListener("click", async () => {
-        await fetch(`/api/jobs/${job.id}`, { method: "DELETE" });
-        await refreshStaging();
-      });
-
-      container.appendChild(card);
+      container.appendChild(row);
     });
+
+    if (openJobId) {
+      const stillExists = jobs.find((j) => j.id === openJobId);
+      if (stillExists) {
+        updateJobModalLive(stillExists);
+      }
+    }
   } catch {
-    // Keep UI resilient during transient network hiccups
+    // Keep UI resilient
   }
 }
 
-async function toggleFilePreview(card, jobId, filePath) {
-  const area = card.querySelector(".preview-area");
-  if (area.dataset.open === filePath) {
-    area.innerHTML = "";
-    area.dataset.open = "";
-    return;
+async function openJobModal(jobId) {
+  const job = latestJobs.find((j) => j.id === jobId);
+  if (!job) return;
+  openJobId = jobId;
+
+  const modal = document.getElementById("job-modal");
+  document.getElementById("job-modal-title").textContent = job.title;
+  document.getElementById("job-modal-sub").textContent = `${job.artist || "Artiste inconnu"} • ${job.folder_name}`;
+
+  const txtFile = job.files.find((f) => f.toLowerCase().endsWith(".txt"));
+  const audioFile = job.files.find((f) => /\.(mp3|ogg|wav|m4a|opus)$/i.test(f));
+  const videoFile = job.files.find((f) => /\.(mp4|webm|mkv)$/i.test(f));
+  const defaultTarget = job.artist ? `${job.artist} - ${job.title}` : job.title;
+
+  const body = document.getElementById("job-modal-body");
+  body.innerHTML = `
+    <div id="jm-status-box"></div>
+    ${
+      job.status === "ready" && (audioFile || videoFile)
+        ? `<div class="media-box">
+            ${audioFile ? `<audio controls preload="none" src="/api/jobs/${job.id}/files/${encodePath(audioFile)}"></audio>` : ""}
+            ${videoFile ? `<details style="margin-top:0.45rem;"><summary class="muted" style="cursor:pointer;">Aperçu vidéo</summary><video controls preload="none" style="margin-top:0.45rem;" src="/api/jobs/${job.id}/files/${encodePath(videoFile)}"></video></details>` : ""}
+          </div>`
+        : ""
+    }
+    ${
+      job.status === "ready"
+        ? `<div class="promote-row">
+            <input id="jm-target-name" type="text" value="${escapeHtml(defaultTarget)}" placeholder="Nom du dossier cible" />
+            <button id="jm-promote" class="success" type="button">Déplacer vers la bibliothèque</button>
+          </div>`
+        : ""
+    }
+    <div class="actions">
+      ${job.status === "failed" ? `<button id="jm-retry" class="primary" type="button">Relancer</button>` : ""}
+      ${txtFile ? `<button id="jm-btn-txt" class="secondary" type="button">Aperçu .txt</button>` : ""}
+      ${job.files.includes("process.log") ? `<button id="jm-btn-log" class="secondary" type="button">Logs complets</button>` : ""}
+      <button id="jm-delete" class="danger" type="button">Supprimer</button>
+    </div>
+    <div id="jm-preview" style="margin-top:0.75rem;"></div>
+  `;
+
+  updateJobModalLive(job);
+  modal.classList.remove("hidden");
+
+  if (job.files.includes("process.log") && job.status !== "ready") {
+    loadJobPreview(job.id, "process.log", true);
   }
+
+  const promoteBtn = document.getElementById("jm-promote");
+  if (promoteBtn) {
+    promoteBtn.addEventListener("click", async () => {
+      const targetName = document.getElementById("jm-target-name").value.trim();
+      const qs = targetName ? `?folder_name=${encodeURIComponent(targetName)}` : "";
+      const r = await fetch(`/api/jobs/${job.id}/promote${qs}`, { method: "POST" });
+      if (r.ok) {
+        closeJobModal();
+        await Promise.all([refreshStaging(), loadLibraryPage(true)]);
+      }
+    });
+  }
+
+  const retryBtn = document.getElementById("jm-retry");
+  if (retryBtn) {
+    retryBtn.addEventListener("click", async () => {
+      await fetch(`/api/jobs/${job.id}/retry`, { method: "POST" });
+      await refreshStaging();
+    });
+  }
+
+  const txtBtn = document.getElementById("jm-btn-txt");
+  if (txtBtn) txtBtn.addEventListener("click", () => loadJobPreview(job.id, txtFile, false));
+
+  const logBtn = document.getElementById("jm-btn-log");
+  if (logBtn) logBtn.addEventListener("click", () => loadJobPreview(job.id, "process.log", true));
+
+  document.getElementById("jm-delete").addEventListener("click", async () => {
+    await fetch(`/api/jobs/${job.id}`, { method: "DELETE" });
+    closeJobModal();
+    await refreshStaging();
+  });
+}
+
+function updateJobModalLive(job) {
+  const box = document.getElementById("jm-status-box");
+  if (!box) return;
+  const statusClass =
+    job.status === "ready" ? "status-ready" : job.status === "failed" ? "status-failed" : "";
+  box.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+      <span class="status-pill ${statusClass}">${escapeHtml(job.status)} (${job.progress}%)</span>
+      <span class="muted">${escapeHtml(formatJobTiming(job))}</span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>
+    <div class="muted" style="margin-top:0.35rem;">${escapeHtml(job.step_label)}</div>
+    ${job.last_log_line ? `<div class="muted" style="font-family:monospace; font-size:0.75rem; margin-top:0.25rem; word-break:break-all;">${escapeHtml(job.last_log_line)}</div>` : ""}
+    ${job.error ? `<div class="warn-box" style="border-color:var(--err); color:#fca5a5;">${escapeHtml(job.error)}</div>` : ""}
+  `;
+}
+
+async function loadJobPreview(jobId, filePath, tailMode) {
+  const preview = document.getElementById("jm-preview");
+  if (!preview) return;
   const res = await fetch(`/api/jobs/${jobId}/files/${encodePath(filePath)}`);
   const text = await res.text();
-  area.innerHTML = `<pre>${escapeHtml(text.slice(0, 8000))}</pre>`;
-  area.dataset.open = filePath;
+  const content = tailMode ? text.slice(-12000) : text.slice(0, 12000);
+  preview.innerHTML = `<pre>${escapeHtml(content)}</pre>`;
 }
 
-let allLibrarySongs = [];
-let visibleLimit = PAGE_SIZE;
+function closeJobModal() {
+  openJobId = null;
+  document.getElementById("job-modal").classList.add("hidden");
+  document.getElementById("job-modal-body").innerHTML = "";
+}
 
-async function refreshLibrary(force = false) {
+document.getElementById("job-modal-close").addEventListener("click", closeJobModal);
+document.getElementById("job-modal").addEventListener("click", (e) => {
+  if (e.target.id === "job-modal") closeJobModal();
+});
+
+/* --- Paginated Library --- */
+let libraryItems = [];
+let libraryTotal = 0;
+let libraryOffset = 0;
+let filterTimer = null;
+
+async function loadLibraryPage(forceRefresh = false, append = false) {
+  const q = document.getElementById("library-filter").value.trim();
   const statusEl = document.getElementById("library-status");
-  statusEl.textContent = "Chargement de la bibliothèque...";
+  if (!append) {
+    libraryOffset = 0;
+    statusEl.textContent = "Chargement...";
+  }
   try {
-    const res = await fetch(force ? "/api/library?refresh=true" : "/api/library");
-    allLibrarySongs = await res.json();
-    document.getElementById("library-count").textContent = allLibrarySongs.length;
-    visibleLimit = PAGE_SIZE;
+    const params = new URLSearchParams({
+      q,
+      offset: String(libraryOffset),
+      limit: String(PAGE_SIZE),
+      refresh: forceRefresh ? "true" : "false",
+    });
+    const res = await fetch(`/api/library/page?${params.toString()}`);
+    const data = await res.json();
+    document.getElementById("library-count").textContent = data.total_all;
+    libraryTotal = data.total;
+    libraryItems = append ? [...libraryItems, ...data.items] : data.items;
     renderLibrary();
   } catch (err) {
     statusEl.textContent = `Erreur de chargement : ${err.message}`;
@@ -333,28 +454,21 @@ async function refreshLibrary(force = false) {
 }
 
 function renderLibrary() {
-  const filter = document.getElementById("library-filter").value.trim().toLowerCase();
-  const filtered = allLibrarySongs.filter((s) =>
-    `${s.artist} ${s.title} ${s.language || ""} ${s.ai_generated ? "ia" : ""}`
-      .toLowerCase()
-      .includes(filter)
-  );
   const statusEl = document.getElementById("library-status");
   const el = document.getElementById("library-list");
 
-  if (!filtered.length) {
+  if (!libraryItems.length) {
     statusEl.textContent = "0 chanson trouvée.";
     el.innerHTML = `<div class="muted" style="margin-top:0.5rem;">Aucune chanson dans la bibliothèque.</div>`;
     return;
   }
 
-  const slice = filtered.slice(0, visibleLimit);
-  statusEl.textContent = `Affichage de ${slice.length} sur ${filtered.length} chanson(s).`;
+  statusEl.textContent = `Affichage de ${libraryItems.length} sur ${libraryTotal} chanson(s).`;
 
   const grid = document.createElement("div");
   grid.className = "lib-grid";
 
-  slice.forEach((s) => {
+  libraryItems.forEach((s) => {
     const coverUrl = s.cover_file
       ? `/api/library/${encodeURIComponent(s.folder_name)}/files/${encodePath(s.cover_file)}`
       : null;
@@ -385,13 +499,13 @@ function renderLibrary() {
   el.innerHTML = "";
   el.appendChild(grid);
 
-  if (slice.length < filtered.length) {
+  if (libraryItems.length < libraryTotal) {
     const wrap = document.createElement("div");
     wrap.className = "load-more-wrap";
-    wrap.innerHTML = `<button id="load-more-btn" class="secondary" type="button">Afficher plus (${slice.length} / ${filtered.length})</button>`;
+    wrap.innerHTML = `<button id="load-more-btn" class="secondary" type="button">Afficher plus (${libraryItems.length} / ${libraryTotal})</button>`;
     wrap.querySelector("button").addEventListener("click", () => {
-      visibleLimit += PAGE_SIZE;
-      renderLibrary();
+      libraryOffset += PAGE_SIZE;
+      loadLibraryPage(false, true);
     });
     el.appendChild(wrap);
   }
@@ -453,7 +567,7 @@ async function openSongModal(song) {
     });
     if (r.ok) {
       st.textContent = "Enregistré.";
-      await refreshLibrary(true);
+      await loadLibraryPage(true, false);
     } else {
       st.textContent = "Erreur lors de la sauvegarde.";
     }
@@ -466,7 +580,7 @@ async function openSongModal(song) {
     });
     if (r.ok) {
       document.getElementById("modal-close").click();
-      await refreshLibrary(true);
+      await loadLibraryPage(true, false);
     }
   });
 
@@ -494,14 +608,14 @@ document.getElementById("song-modal").addEventListener("click", (e) => {
 });
 
 document.getElementById("library-filter").addEventListener("input", () => {
-  visibleLimit = PAGE_SIZE;
-  renderLibrary();
+  clearTimeout(filterTimer);
+  filterTimer = setTimeout(() => loadLibraryPage(false, false), 200);
 });
-document.getElementById("refresh-library").addEventListener("click", () => refreshLibrary(true));
+document.getElementById("refresh-library").addEventListener("click", () => loadLibraryPage(true, false));
 
 loadHealth();
 refreshStaging();
-refreshLibrary(false);
+loadLibraryPage(false, false);
 setInterval(refreshStaging, 3000);
 
 if ("serviceWorker" in navigator) {

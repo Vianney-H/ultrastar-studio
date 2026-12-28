@@ -14,11 +14,33 @@ _library_cache: dict[str, object] = {
     "ts": 0.0,
     "songs": [],
 }
-CACHE_TTL_SECONDS = 300.0
+CACHE_TTL_SECONDS = 3600.0
 
 
 def invalidate_library_cache() -> None:
     _library_cache["ts"] = 0.0
+
+
+def query_library_page(
+    q: str = "",
+    offset: int = 0,
+    limit: int = 48,
+    force_refresh: bool = False,
+) -> dict[str, object]:
+    """Return a filtered, paginated slice of the cached UltraStar library."""
+    songs = list_library_songs(force_refresh=force_refresh)
+    needle = q.strip().lower()
+    if needle:
+        filtered = [
+            s
+            for s in songs
+            if needle in f"{s.artist} {s.title} {s.language or ''} {'ia' if s.ai_generated else ''}".lower()
+        ]
+    else:
+        filtered = songs
+    total = len(filtered)
+    slice_items = filtered[offset : offset + limit]
+    return {"total_all": len(songs), "total": total, "offset": offset, "items": slice_items}
 
 
 def sanitize_folder_name(name: str) -> str:
