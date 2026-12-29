@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     modal_endpoint_url: str = ""
     modal_auth_token: str = ""
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
 
 
 settings = Settings()

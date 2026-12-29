@@ -9,7 +9,7 @@ from app.config import settings
 from app.services.lyrics_lookup import fetch_reference_lyrics
 
 NOTE_LINE_RE = re.compile(r"^([:*FRG]\s+-?\d+\s+\d+\s+-?\d+\s)(.*)$")
-GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 def _find_txt_file(folder: Path) -> Path | None:
@@ -63,8 +63,9 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
         f"notes={json.dumps(sample, ensure_ascii=False)}"
     )
 
+    gemini_url = f"{GEMINI_API_BASE}/{settings.gemini_model}:generateContent"
     resp = httpx.post(
-        GEMINI_URL,
+        gemini_url,
         headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
         json={
             "contents": [{"parts": [{"text": prompt}]}],

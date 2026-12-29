@@ -14,6 +14,7 @@ from app.services.media_normalize import normalize_ultrastar_media
 from app.services.metadata import clean_youtube_metadata
 from app.services.notify import send_gotify
 from app.services.processors.registry import get_processor
+from app.services.youtube import search_youtube_sync
 
 STATUS_FILENAME = "status.json"
 
@@ -254,13 +255,17 @@ class JobManager:
             job, job_dir = found
             try:
                 processor = get_processor(job.driver)
-                processor.process(
-                    youtube_url=job.youtube_url,
-                    output_dir=job_dir,
-                    on_progress=lambda st, pct, lbl: self._update_status(
-                        job_id, st, pct, lbl
-                    ),
-                )
+                try:
+                    processor.process(
+                        youtube_url=job.youtube_url,
+                        output_dir=job_dir,
+                        on_progress=lambda st, pct, lbl: self._update_status(
+                            job_id, st, pct, lbl
+                        ),
+                    )
+                except Exception as first_exc:
+                    if not self._try_age_fallback(job, job_dir, processor, first_exc):
+                        raise
                 self._update_status(
                     job_id,
                     JobStatus.PITCHING,
@@ -305,3 +310,32 @@ class JobManager:
         finally:
             with self._lock:
                 self._active_ids.discard(job_id)
+
+    def _try_age_fallback(
+        self, job: JobRecord, job_dir: Path, processor, exc: Exception
+    ) -> bool:
+        """If YouTube failed with an age gate, retry once on an audio/alternate upload."""
+        log_path = job_dir / "process.log"
+        if not log_path.is_file():
+            return False
+        log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-4000:].lower()
+        if "confirm your age" not in log_tail and "age" not in str(exc).lower():
+            return False
+
+        query = f"{job.artist or ''} {job.title} audio".strip()
+        candidates = search_youtube_sync(query, max_results=5)
+        alt = next((c for c in candidates if c.url != job.youtube_url), None)
+        if not alt:
+            return False
+
+        with self._lock:
+            job.youtube_url = alt.url
+            job.step_label = "Restriction d'âge — essai sur version audio"
+            self._write_job(job_dir, job)
+
+        processor.process(
+            youtube_url=alt.url,
+            output_dir=job_dir,
+            on_progress=lambda st, pct, lbl: self._update_status(job.id, st, pct, lbl),
+        )
+        return True

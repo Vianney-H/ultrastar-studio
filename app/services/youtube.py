@@ -48,3 +48,8 @@ def _search_sync(query: str, max_results: int = 5) -> list[YouTubeSearchResult]:
 async def search_youtube(query: str, max_results: int = 5) -> list[YouTubeSearchResult]:
     """Search YouTube asynchronously using a worker thread."""
     return await asyncio.to_thread(_search_sync, query, max_results)
+
+
+def search_youtube_sync(query: str, max_results: int = 5) -> list[YouTubeSearchResult]:
+    """Search YouTube synchronously for worker threads."""
+    return _search_sync(query, max_results)
