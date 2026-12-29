@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -66,7 +67,7 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
     gemini_url = f"{GEMINI_API_BASE}/{settings.gemini_model}:generateContent"
     parsed: dict[str, Any] | None = None
     last_err: Exception | None = None
-    for _attempt in range(2):
+    for attempt in range(3):
         try:
             resp = httpx.post(
                 gemini_url,
@@ -77,6 +78,10 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
                 },
                 timeout=60.0,
             )
+            if resp.status_code in {429, 500, 502, 503, 504}:
+                last_err = RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
+                time.sleep(2 * (attempt + 1))
+                continue
             if resp.status_code >= 400:
                 raise RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
             data = resp.json()
@@ -87,6 +92,7 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
             break
         except (httpx.TimeoutException, json.JSONDecodeError, KeyError, IndexError) as exc:
             last_err = exc
+            time.sleep(2 * (attempt + 1))
     if parsed is None:
         raise RuntimeError(f"Gemini review failed: {last_err}")
 
