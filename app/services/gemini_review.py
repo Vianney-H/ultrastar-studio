@@ -64,21 +64,31 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
     )
 
     gemini_url = f"{GEMINI_API_BASE}/{settings.gemini_model}:generateContent"
-    resp = httpx.post(
-        gemini_url,
-        headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-        json={
-            "contents": [{"parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
-        },
-        timeout=30.0,
-    )
-    if resp.status_code >= 400:
-        raise RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
-
-    data = resp.json()
-    raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
-    parsed = json.loads(raw_text)
+    parsed: dict[str, Any] | None = None
+    last_err: Exception | None = None
+    for _attempt in range(2):
+        try:
+            resp = httpx.post(
+                gemini_url,
+                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                json={
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+                },
+                timeout=60.0,
+            )
+            if resp.status_code >= 400:
+                raise RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
+            data = resp.json()
+            raw_text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+            if raw_text.startswith("```"):
+                raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+            parsed = json.loads(raw_text)
+            break
+        except (httpx.TimeoutException, json.JSONDecodeError, KeyError, IndexError) as exc:
+            last_err = exc
+    if parsed is None:
+        raise RuntimeError(f"Gemini review failed: {last_err}")
 
     applied = 0
     for fix in parsed.get("fixes") or []:
