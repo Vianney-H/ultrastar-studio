@@ -238,3 +238,31 @@ def test_gemini_review_adds_missing_space_and_removes_extra_words(tmp_path: Path
     assert not any("18 2 10" in l for l in out)
     # Missing space before 'marcher ' added
     assert ": 30 2 10  marcher " in out
+
+
+def test_deterministic_missing_space_and_no_dangling_pronoun_split(tmp_path: Path) -> None:
+    lines = [
+        "#TITLE:Demo",
+        ": 10 2 10  feras",
+        ": 14 2 10 marcher ",
+        ": 18 2 10  mul",
+        ": 22 2 10 ti ",
+    ]
+    fixed = gemini_review._fix_missing_spaces_from_reference(lines, "Demain tu me feras marcher\nmulti")
+    assert fixed == 1
+    assert lines[2] == ": 14 2 10  marcher "
+    assert lines[4] == ": 22 2 10 ti "
+
+    txt = tmp_path / "dangling.txt"
+    words = ["voulais ", "faire ", "des ", "stories ", "qui ", "t'étaient ", "dédiées ", "je ", "sais ", "pas ", "te ", "dire ", "pourquoi "]
+    txt.write_text(
+        "#TITLE:Dangling\n"
+        + "".join(f": {i * 4} 2 10 {w}\n" for i, w in enumerate(words))
+        + "E\n",
+        encoding="utf-8",
+    )
+    split_long_phrases(txt, max_notes=9, max_chars=45)
+    out = txt.read_text(encoding="utf-8").splitlines()
+    je_idx = next(i for i, l in enumerate(out) if l.endswith(" je "))
+    # Must NOT place '-' right after 'je '
+    assert not out[je_idx + 1].startswith("- ")

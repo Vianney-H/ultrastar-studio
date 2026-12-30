@@ -3,6 +3,14 @@ from pathlib import Path
 
 NOTE_RE = re.compile(r"^([:*FRG])\s+(-?\d+)\s+(\d+)\s+(-?\d+)\s(.*)$")
 
+_DANGLING_WORDS = {
+    "je", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles",
+    "le", "la", "les", "un", "une", "de", "du", "des", "à", "au", "aux",
+    "en", "et", "ou", "qui", "que", "ce", "ça", "ne", "se", "me", "te",
+    "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses",
+    "the", "a", "an", "to", "of", "in", "and", "or", "i", "you", "he", "she", "we", "they",
+}
+
 
 def split_long_phrases(
     txt_path: Path,
@@ -42,8 +50,9 @@ def split_long_phrases(
                 cur_text = chunk[idx][3]
                 at_word_boundary = (cur_text.startswith(" ") or prev_text.endswith(" ")) and cur_text.strip() != "~"
                 is_word_boundary = 1000 if at_word_boundary else -1000
+                dangling_penalty = -150 if prev_text.strip().lower() in _DANGLING_WORDS else 0
                 dist_penalty = abs(idx - mid) * 5
-                score = is_word_boundary + gap - dist_penalty
+                score = is_word_boundary + gap + dangling_penalty - dist_penalty
                 if score > best_score:
                     best_score = score
                     best_idx = idx

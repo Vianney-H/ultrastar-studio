@@ -26,6 +26,46 @@ def _find_txt_file(folder: Path) -> Path | None:
     return None
 
 
+def _fix_missing_spaces_from_reference(lines: list[str], ref_lyrics: str | None) -> int:
+    """Insert missing spaces between adjacent words when reference lyrics confirm they are separate words."""
+    if not ref_lyrics:
+        return 0
+    ref_norm = re.sub(r"\s+", " ", ref_lyrics.lower())
+    fixed = 0
+    prev_word: str | None = None
+    prev_ended_space = True
+
+    for idx, line in enumerate(lines):
+        if line.lstrip().startswith("-"):
+            prev_word = None
+            prev_ended_space = True
+            continue
+        m = NOTE_LINE_RE.match(line)
+        if not m:
+            continue
+        text = m.group(4)
+        stripped = text.strip()
+        if not stripped or stripped == "~":
+            if text.endswith(" "):
+                prev_ended_space = True
+            prev_word = None
+            continue
+
+        if prev_word and not prev_ended_space and not text.startswith(" "):
+            cur_word = stripped.lower()
+            joined = f"{prev_word}{cur_word}"
+            spaced = f"{prev_word} {cur_word}"
+            if spaced in ref_norm and joined not in ref_norm:
+                lines[idx] = f"{m.group(1)} {text}"
+                text = f" {text}"
+                fixed += 1
+
+        prev_word = stripped.lower()
+        prev_ended_space = text.endswith(" ")
+
+    return fixed
+
+
 def _apply_line_starts(lines: list[str], raw_starts: Any, reviewed_count: int) -> bool:
     """Rebuild UltraStar '-' phrase breaks in the reviewed span using valid word-boundary starts."""
     if not isinstance(raw_starts, list) or reviewed_count < 2:
@@ -195,6 +235,9 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
                 pending_space = False
             cleaned_lines.append(line)
         lines[:] = cleaned_lines
+
+    space_fixes = _fix_missing_spaces_from_reference(lines, ref_lyrics)
+    applied += space_fixes
 
     if applied > 0 or breaks_updated:
         txt_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
