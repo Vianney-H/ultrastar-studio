@@ -218,8 +218,9 @@ class JobManager:
     """Manages queued/active/completed jobs inside STAGING_DIR with external status.json files."""
 
     def __init__(self, staging_dir: Path | None = None) -> None:
-        self.staging_dir = staging_dir or settings.staging_dir
-        self.staging_dir.mkdir(parents=True, exist_ok=True)
+        self._custom_staging_dir: Path | None = staging_dir
+        if self._custom_staging_dir is not None:
+            self._custom_staging_dir.mkdir(parents=True, exist_ok=True)
         self._queue: queue.Queue[str] = queue.Queue()
         self._prefetch_queue: queue.Queue[str] = queue.Queue()
         self._lock = threading.Lock()
@@ -228,6 +229,10 @@ class JobManager:
         self._worker_thread: threading.Thread | None = None
         self._prefetch_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
+
+    @property
+    def staging_dir(self) -> Path:
+        return self._custom_staging_dir or settings.staging_dir
 
     def start(self) -> None:
         """Start background worker + prefetcher threads and re-enqueue unfinished jobs."""
@@ -333,6 +338,8 @@ class JobManager:
         return jobs
 
     def get_job(self, job_id: str) -> tuple[JobRecord, Path] | None:
+        if not self.staging_dir.is_dir():
+            return None
         for entry in self.staging_dir.iterdir():
             if not entry.is_dir():
                 continue

@@ -50,3 +50,14 @@ def test_static_no_store_headers_and_endpoints(tmp_path: Path, monkeypatch) -> N
         page = client.get("/api/library/page")
         assert page.status_code == 200
         assert page.json()["total_all"] == 0
+
+
+def test_job_manager_respects_dynamic_settings_without_root_data(tmp_path: Path, monkeypatch) -> None:
+    from app.config import settings
+    from app.services.worker import JobManager
+
+    mgr = JobManager()
+    dynamic_staging = tmp_path / "dynamic-staging"
+    monkeypatch.setattr(settings, "staging_dir", dynamic_staging)
+    assert mgr.staging_dir == dynamic_staging
+    assert mgr.get_job("missing") is None
