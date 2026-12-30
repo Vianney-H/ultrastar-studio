@@ -204,3 +204,24 @@ export function attachKaraokeVisualizer(mountEl, audioEl, parsed) {
     },
   };
 }
+
+export function syncVideoWithAudio(audioEl, videoEl) {
+  if (!audioEl || !videoEl) return;
+  videoEl.muted = true;
+  audioEl.addEventListener("play", () => {
+    if (Math.abs(videoEl.currentTime - audioEl.currentTime) > 0.3) {
+      videoEl.currentTime = audioEl.currentTime;
+    }
+    videoEl.play().catch(() => {});
+  });
+  audioEl.addEventListener("pause", () => videoEl.pause());
+  audioEl.addEventListener("ended", () => videoEl.pause());
+  audioEl.addEventListener("seeked", () => {
+    videoEl.currentTime = audioEl.currentTime;
+  });
+  audioEl.addEventListener("timeupdate", () => {
+    if (!audioEl.paused && Math.abs(videoEl.currentTime - audioEl.currentTime) > 0.45) {
+      videoEl.currentTime = audioEl.currentTime;
+    }
+  });
+}

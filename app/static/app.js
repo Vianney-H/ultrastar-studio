@@ -1,4 +1,4 @@
-import { attachKaraokeVisualizer, parseUltrastarTxt } from "/static/karaoke.js";
+import { attachKaraokeVisualizer, parseUltrastarTxt, syncVideoWithAudio } from "/static/karaoke.js";
 
 const tabs = document.querySelectorAll(".tab-btn");
 const panels = document.querySelectorAll(".tab-panel");
@@ -417,9 +417,9 @@ async function openJobModal(jobId) {
     ${
       job.status === "ready" && (audioFile || videoFile)
         ? `<div class="media-box">
+            ${videoFile ? `<video id="jm-video" muted playsinline preload="none" style="max-height:240px; margin-bottom:0.5rem; background:#000;" src="/api/jobs/${job.id}/files/${encodePath(videoFile)}"></video>` : ""}
             ${audioFile ? `<audio id="jm-audio" controls preload="none" src="/api/jobs/${job.id}/files/${encodePath(audioFile)}"></audio>` : ""}
             ${audioFile && txtFile ? `<div id="jm-karaoke" style="margin-top:0.6rem;"></div>` : ""}
-            ${videoFile ? `<details style="margin-top:0.45rem;"><summary class="muted" style="cursor:pointer;">Aperçu vidéo</summary><video controls preload="none" style="margin-top:0.45rem;" src="/api/jobs/${job.id}/files/${encodePath(videoFile)}"></video></details>` : ""}
           </div>`
         : ""
     }
@@ -459,6 +459,7 @@ async function openJobModal(jobId) {
   }
 
   let jmKaraokeCtrl = null;
+  syncVideoWithAudio(document.getElementById("jm-audio"), document.getElementById("jm-video"));
   if (job.status === "ready" && audioFile && txtFile) {
     fetch(`/api/jobs/${job.id}/files/${encodePath(txtFile)}`)
       .then((r) => (r.ok ? r.text() : ""))
@@ -711,10 +712,13 @@ async function openSongModal(song) {
   const audioUrl = song.audio_file
     ? `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.audio_file)}`
     : null;
+  const videoUrl = song.video_file
+    ? `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.video_file)}`
+    : null;
 
   const body = document.getElementById("modal-body");
   body.innerHTML = `
-    ${coverUrl ? `<img src="${coverUrl}" alt="" style="width:100%; max-height:240px; object-fit:cover; border-radius:8px; margin-bottom:0.75rem;" />` : ""}
+    ${coverUrl && !videoUrl ? `<img src="${coverUrl}" alt="" style="width:100%; max-height:220px; object-fit:cover; border-radius:8px; margin-bottom:0.75rem;" />` : ""}
     <div class="song-meta" style="margin-bottom:0.75rem;">
       ${song.ai_generated ? `<span class="pill pill-ai">Généré par IA</span>` : ""}
       ${song.language ? `<span class="pill">${escapeHtml(song.language)}</span>` : ""}
@@ -729,7 +733,15 @@ async function openSongModal(song) {
         ? `<div class="warn-box" style="margin-bottom:0.75rem;">${song.issues.map((i) => escapeHtml((I18N[currentLang].issuesMap[i]) || i)).join(" • ")}</div>`
         : ""
     }
-    ${audioUrl ? `<div class="media-box"><audio id="lib-audio" controls preload="none" src="${audioUrl}"></audio>${song.txt_file ? `<div id="lib-karaoke" style="margin-top:0.6rem;"></div>` : ""}</div>` : ""}
+    ${
+      audioUrl || videoUrl
+        ? `<div class="media-box">
+            ${videoUrl ? `<video id="lib-video" muted playsinline preload="none" poster="${coverUrl || ""}" style="max-height:240px; margin-bottom:0.5rem; background:#000;" src="${videoUrl}"></video>` : ""}
+            ${audioUrl ? `<audio id="lib-audio" controls preload="none" src="${audioUrl}"></audio>` : ""}
+            ${audioUrl && song.txt_file ? `<div id="lib-karaoke" style="margin-top:0.6rem;"></div>` : ""}
+          </div>`
+        : ""
+    }
     ${
       song.txt_file
         ? `<div class="actions" style="align-items:center;">
@@ -795,6 +807,7 @@ async function openSongModal(song) {
   });
 
   let libKaraokeCtrl = null;
+  syncVideoWithAudio(document.getElementById("lib-audio"), document.getElementById("lib-video"));
   body.querySelectorAll("[data-lib-gap]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const delta = Number(btn.dataset.libGap);
