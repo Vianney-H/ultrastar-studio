@@ -1,6 +1,7 @@
 /**
  * Lightweight HTML5 Canvas UltraStar Karaoke Visualizer (notes + lyrics + playhead).
  */
+(() => {
 function parseUltrastarTxt(raw) {
   const lines = raw.split(/\r?\n/);
   let bpm = 120;
@@ -227,3 +228,4 @@ function syncVideoWithAudio(audioEl, videoEl) {
 }
 
 window.KaraokeUI = { parseUltrastarTxt, attachKaraokeVisualizer, syncVideoWithAudio };
+})();

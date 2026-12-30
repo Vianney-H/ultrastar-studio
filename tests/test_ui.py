@@ -15,6 +15,12 @@ def test_index_has_no_es_module_scripts() -> None:
     assert "app.js" in html
 
 
+def test_karaoke_js_is_iife_scoped() -> None:
+    karaoke_js = (STATIC_DIR / "karaoke.js").read_text(encoding="utf-8").strip()
+    assert "(() => {" in karaoke_js
+    assert karaoke_js.endswith("})();")
+
+
 def test_all_js_get_element_by_id_exist() -> None:
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     app_js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
