@@ -1,7 +1,7 @@
 /**
  * Lightweight HTML5 Canvas UltraStar Karaoke Visualizer (notes + lyrics + playhead).
  */
-export function parseUltrastarTxt(raw) {
+function parseUltrastarTxt(raw) {
   const lines = raw.split(/\r?\n/);
   let bpm = 120;
   let gapMs = 0;
@@ -51,7 +51,7 @@ export function parseUltrastarTxt(raw) {
   return { bpm, gapMs, phrases };
 }
 
-export function attachKaraokeVisualizer(mountEl, audioEl, parsed) {
+function attachKaraokeVisualizer(mountEl, audioEl, parsed) {
   let { bpm, gapMs, phrases } = parsed;
   if (!phrases.length) {
     mountEl.innerHTML = `<div class="muted">Aucune note détectée dans le fichier .txt.</div>`;
@@ -205,7 +205,7 @@ export function attachKaraokeVisualizer(mountEl, audioEl, parsed) {
   };
 }
 
-export function syncVideoWithAudio(audioEl, videoEl) {
+function syncVideoWithAudio(audioEl, videoEl) {
   if (!audioEl || !videoEl) return;
   videoEl.muted = true;
   audioEl.addEventListener("play", () => {
@@ -225,3 +225,5 @@ export function syncVideoWithAudio(audioEl, videoEl) {
     }
   });
 }
+
+window.KaraokeUI = { parseUltrastarTxt, attachKaraokeVisualizer, syncVideoWithAudio };

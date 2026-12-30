@@ -1,4 +1,4 @@
-import { attachKaraokeVisualizer, parseUltrastarTxt, syncVideoWithAudio } from "/static/karaoke.js";
+const { attachKaraokeVisualizer, parseUltrastarTxt, syncVideoWithAudio } = window.KaraokeUI;
 
 const tabs = document.querySelectorAll(".tab-btn");
 const panels = document.querySelectorAll(".tab-panel");

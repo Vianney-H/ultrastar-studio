@@ -1,4 +1,4 @@
-const CACHE_NAME = "ultrastar-studio-v1";
+const CACHE_NAME = "ultrastar-studio-v2";
 const SHELL_ASSETS = ["/", "/static/app.js", "/static/manifest.webmanifest", "/static/icon.svg"];
 
 self.addEventListener("install", (event) => {
