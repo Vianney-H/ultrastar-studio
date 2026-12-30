@@ -1,6 +1,9 @@
 from pathlib import Path
+from unittest.mock import MagicMock
 
+from app.config import settings
 from app.models import CreateJobRequest, JobStatus
+from app.services import gemini_review
 from app.services.library import list_library_songs, parse_ultrastar_headers, promote_staging_to_library
 from app.services.metadata import clean_youtube_metadata
 from app.services.txt_cleanup import split_long_phrases
@@ -94,3 +97,87 @@ def test_split_long_phrases(tmp_path: Path) -> None:
     assert splits >= 1
     content = txt.read_text(encoding="utf-8")
     assert "\n- " in content
+
+
+def test_split_long_phrases_respects_trailing_space_word_boundaries(tmp_path: Path) -> None:
+    txt = tmp_path / "trailing.txt"
+    lines = ["#TITLE:Trailing\n"]
+    # 12 notes with trailing spaces; notes 5 and 6 form a single two-syllable word "mul" + "ti "
+    syllables = ["un ", "deux ", "trois ", "quatre ", "cinq ", "mul", "ti ", "sept ", "huit ", "neuf ", "dix ", "onze "]
+    for i, syl in enumerate(syllables):
+        lines.append(f": {i * 4} 2 60 {syl}\n")
+    lines.append("E\n")
+    txt.write_text("".join(lines), encoding="utf-8")
+
+    splits = split_long_phrases(txt, max_notes=8, max_chars=30)
+    assert splits >= 1
+    out_lines = txt.read_text(encoding="utf-8").splitlines()
+    mul_idx = next(i for i, l in enumerate(out_lines) if l.endswith(" mul"))
+    assert not out_lines[mul_idx + 1].startswith("- ")
+
+
+def test_gemini_review_preserves_spaces_and_rebuilds_line_breaks(tmp_path: Path, monkeypatch) -> None:
+    song_dir = tmp_path / "Angele - Oui ou Non"
+    song_dir.mkdir()
+    txt = song_dir / "song.txt"
+    txt.write_text(
+        "\n".join(
+            [
+                "#TITLE:Oui ou Non",
+                "#ARTIST:Angèle",
+                ": 10 2 10 Et ",
+                ": 14 2 10 ça ",
+                ": 18 2 10 je ",
+                "- 20",
+                ": 22 2 10 voulais ",
+                ": 26 2 10 faire ",
+                ": 30 2 10 qui ",
+                ": 34 2 10  dediee",
+                "- 36",
+                ": 40 2 10 je ",
+                ": 44 2 10 sais ",
+                ": 48 2 10 pas ",
+                "E",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(settings, "gemini_api_key", "fake-key")
+    monkeypatch.setattr(gemini_review, "fetch_reference_lyrics", lambda a, t: "Et ça\nJe voulais faire qui dédiée\nJe sais pas")
+
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": (
+                                '{"score": 9, "summary": "OK", '
+                                '"fixes": [{"i": 5, "t": "qui"}, {"i": 6, "t": "dédiée"}], '
+                                '"line_starts": [2, 7]}'
+                            )
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    monkeypatch.setattr(gemini_review.httpx, "post", lambda *a, **kw: fake_resp)
+
+    res = gemini_review.review_song_lyrics(song_dir, title="Oui ou Non", artist="Angèle")
+    assert res["skipped"] is False
+    assert res["fixes_applied"] == 2
+    assert res["line_breaks_updated"] is True
+
+    out = txt.read_text(encoding="utf-8").splitlines()
+    # Trailing space on 'qui ' and leading space on ' dédiée' preserved
+    assert ": 30 2 10 qui " in out
+    assert ": 34 2 10  dédiée" in out
+    # Old misplaced break '- 20' removed; new break '- 16' placed before 'je ' (index 2)
+    assert "- 20" not in out
+    assert "- 16" in out
+    assert "- 36" in out

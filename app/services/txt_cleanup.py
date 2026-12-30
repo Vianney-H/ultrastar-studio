@@ -30,15 +30,18 @@ def split_long_phrases(
                     out.append(item[0])
                 continue
 
-            # Pick best split index near the middle (preferring word boundaries & largest beat gap)
+            # Pick best split index near the middle (strictly preferring word boundaries & largest beat gap)
             mid = len(chunk) // 2
             best_idx = mid
             best_score = -10**9
-            for idx in range(max(2, mid - 4), min(len(chunk) - 1, mid + 5)):
+            for idx in range(max(1, mid - 5), min(len(chunk), mid + 6)):
                 prev_end = chunk[idx - 1][1] + chunk[idx - 1][2]
                 cur_start = chunk[idx][1]
                 gap = max(0, cur_start - prev_end)
-                is_word_boundary = 100 if chunk[idx][3].startswith(" ") else 0
+                prev_text = chunk[idx - 1][3]
+                cur_text = chunk[idx][3]
+                at_word_boundary = (cur_text.startswith(" ") or prev_text.endswith(" ")) and cur_text.strip() != "~"
+                is_word_boundary = 1000 if at_word_boundary else -1000
                 dist_penalty = abs(idx - mid) * 5
                 score = is_word_boundary + gap - dist_penalty
                 if score > best_score:

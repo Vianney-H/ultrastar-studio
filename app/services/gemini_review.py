@@ -8,8 +8,9 @@ import httpx
 
 from app.config import settings
 from app.services.lyrics_lookup import fetch_reference_lyrics
+from app.services.txt_cleanup import split_long_phrases
 
-NOTE_LINE_RE = re.compile(r"^([:*FRG]\s+-?\d+\s+\d+\s+-?\d+\s)(.*)$")
+NOTE_LINE_RE = re.compile(r"^([:*FRG]\s+(-?\d+)\s+(\d+)\s+-?\d+\s)(.*)$")
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
@@ -23,6 +24,62 @@ def _find_txt_file(folder: Path) -> Path | None:
             if sub:
                 return sub[0]
     return None
+
+
+def _apply_line_starts(lines: list[str], raw_starts: Any, reviewed_count: int) -> bool:
+    """Rebuild UltraStar '-' phrase breaks in the reviewed span using valid word-boundary starts."""
+    if not isinstance(raw_starts, list) or reviewed_count < 2:
+        return False
+
+    note_positions: list[tuple[int, int, int, str]] = []
+    had_break_before: set[int] = set()
+    saw_break = False
+    for idx, line in enumerate(lines):
+        if line.lstrip().startswith("-"):
+            saw_break = True
+            continue
+        m = NOTE_LINE_RE.match(line)
+        if m:
+            if saw_break:
+                had_break_before.add(len(note_positions))
+            saw_break = False
+            note_positions.append((idx, int(m.group(2)), int(m.group(3)), m.group(4)))
+
+    limit = min(reviewed_count, len(note_positions))
+    if limit < 2:
+        return False
+
+    valid_starts: set[int] = set()
+    for pos in raw_starts:
+        if not isinstance(pos, int) or not (0 < pos < limit):
+            continue
+        prev_text = note_positions[pos - 1][3]
+        cur_text = note_positions[pos][3]
+        if cur_text.strip() == "~":
+            continue
+        if cur_text.startswith(" ") or prev_text.endswith(" ") or prev_text.strip() == "~" or pos in had_break_before:
+            valid_starts.add(pos)
+
+    if len(valid_starts) < 2:
+        return False
+
+    first_idx = note_positions[0][0]
+    last_idx = note_positions[limit - 1][0]
+    line_to_note_idx = {line_idx: n_idx for n_idx, (line_idx, _, _, _) in enumerate(note_positions)}
+
+    rebuilt: list[str] = []
+    for idx, line in enumerate(lines):
+        if first_idx <= idx <= last_idx:
+            if line.lstrip().startswith("-"):
+                continue
+            n_idx = line_to_note_idx.get(idx)
+            if n_idx is not None and n_idx in valid_starts:
+                prev_start, prev_dur = note_positions[n_idx - 1][1], note_positions[n_idx - 1][2]
+                rebuilt.append(f"- {prev_start + prev_dur}")
+        rebuilt.append(line)
+
+    lines[:] = rebuilt
+    return True
 
 
 def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[str, Any]:
@@ -40,7 +97,7 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
     for idx, line in enumerate(lines):
         m = NOTE_LINE_RE.match(line)
         if m:
-            indexed_notes.append((idx, m.group(1), m.group(2)))
+            indexed_notes.append((idx, m.group(1), m.group(4)))
 
     if not indexed_notes:
         return {"skipped": True, "reason": "Aucune note trouvée dans le .txt"}
@@ -56,11 +113,12 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
     prompt = (
         f"You are reviewing an UltraStar karaoke .txt file for '{artist} - {title}'.\n"
         f"{ref_block}"
-        "Each item in `notes` has an index `i` and syllable/word text `t` (note: leading spaces in `t` mark word boundaries in UltraStar and MUST be preserved).\n"
+        "Each item in `notes` has an index `i` and syllable/word text `t` (note: leading or trailing spaces in `t` mark word boundaries in UltraStar and MUST be preserved).\n"
         "1) Rate overall lyric transcription quality from 1 to 10.\n"
         "2) Provide a short 1-sentence summary in French.\n"
         "3) List obvious spelling/transcription/proper-noun fixes in `fixes` as {\"i\": int, \"t\": str} (keep the exact same leading/trailing whitespace as the original `t`).\n"
-        "Return strict JSON: {\"score\": int, \"summary\": str, \"fixes\": [{\"i\": int, \"t\": str}]}.\n\n"
+        "4) List `line_starts`: sorted note indices `i` (> 0) where a new karaoke display line should start so phrases match the official lyric lines / natural grammatical boundaries (never split mid-word, never leave a subject pronoun like 'je'/'tu' dangling at the end of a line, and keep each line concise ~4-12 words).\n"
+        "Return strict JSON: {\"score\": int, \"summary\": str, \"fixes\": [{\"i\": int, \"t\": str}], \"line_starts\": [int]}.\n\n"
         f"notes={json.dumps(sample, ensure_ascii=False)}"
     )
 
@@ -101,18 +159,26 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
         pos = fix.get("i")
         new_text = fix.get("t")
         if isinstance(pos, int) and isinstance(new_text, str) and 0 <= pos < len(indexed_notes):
-            line_idx, prefix, _ = indexed_notes[pos]
+            line_idx, prefix, orig_text = indexed_notes[pos]
+            if orig_text.startswith(" ") and not new_text.startswith(" "):
+                new_text = " " + new_text
+            if orig_text.endswith(" ") and not new_text.endswith(" "):
+                new_text = new_text + " "
             lines[line_idx] = f"{prefix}{new_text}"
             applied += 1
 
-    if applied > 0:
+    breaks_updated = _apply_line_starts(lines, parsed.get("line_starts"), len(sample))
+
+    if applied > 0 or breaks_updated:
         txt_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        split_long_phrases(txt_path)
 
     result = {
         "skipped": False,
         "score": parsed.get("score"),
         "summary": parsed.get("summary", ""),
         "fixes_applied": applied,
+        "line_breaks_updated": breaks_updated,
         "used_reference_lyrics": bool(ref_lyrics),
     }
     (folder / "review.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
