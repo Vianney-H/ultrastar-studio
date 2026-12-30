@@ -744,12 +744,7 @@ async function openSongModal(song) {
     }
     ${
       song.txt_file
-        ? `<div class="actions" style="align-items:center;">
-            <span class="muted">${t("gapLabel")} :</span>
-            <button class="secondary" data-lib-gap="-500" type="button">-500ms</button>
-            <button class="secondary" data-lib-gap="-100" type="button">-100ms</button>
-            <button class="secondary" data-lib-gap="100" type="button">+100ms</button>
-            <button class="secondary" data-lib-gap="500" type="button">+500ms</button>
+        ? `<div class="actions">
             <button id="lib-review-btn" class="secondary" type="button">Revue IA (Gemini)</button>
             <button id="lib-norm-btn" class="secondary" type="button">Convertir MP3 / H.264</button>
             <button id="lib-regen-btn" class="primary" type="button">Régénérer (.txt IA)</button>
@@ -770,7 +765,36 @@ async function openSongModal(song) {
       </div>
       <div id="modal-edit-status" class="muted" style="margin-top:0.4rem;"></div>
     </form>
-    ${song.txt_file ? `<div id="modal-txt" style="margin-top:0.75rem;"><span class="muted">Chargement des paroles...</span></div>` : ""}
+    ${
+      song.txt_file
+        ? `<details id="lib-expert-details" style="margin-top:0.9rem; border:1px solid rgba(148,163,184,0.2); border-radius:10px; padding:0.65rem 0.8rem; background:rgba(15,23,42,0.5);">
+            <summary style="cursor:pointer; font-weight:600; color:#e2e8f0; user-select:none;">Mode expert / Avancé (Décalage #GAP &amp; .txt brut)</summary>
+            <div style="margin-top:0.75rem;">
+              <div class="muted" style="font-weight:600; margin-bottom:0.35rem;">Décalage des paroles (${t("gapLabel")})</div>
+              <div class="actions" style="align-items:center; margin-top:0;">
+                <button class="secondary" data-lib-gap="-500" type="button">-500ms</button>
+                <button class="secondary" data-lib-gap="-100" type="button">-100ms</button>
+                <button class="secondary" data-lib-gap="100" type="button">+100ms</button>
+                <button class="secondary" data-lib-gap="500" type="button">+500ms</button>
+                <input id="lib-gap-custom" type="number" step="50" placeholder="ms (ex: -250)" style="width:120px; padding:0.35rem 0.5rem;" />
+                <button id="lib-gap-apply" class="secondary" type="button">Appliquer</button>
+                <span id="lib-gap-status" class="muted">#GAP: ${escapeHtml(song.gap || "0")} ms</span>
+              </div>
+              <div style="margin-top:0.85rem;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.35rem;">
+                  <span class="muted" style="font-weight:600;">Fichier .txt brut (${escapeHtml(song.txt_file)})</span>
+                  <div style="display:flex; gap:0.4rem;">
+                    <button id="lib-copy-txt" class="secondary" type="button">Copier</button>
+                    <button id="lib-save-txt" class="primary" type="button">Enregistrer .txt</button>
+                  </div>
+                </div>
+                <textarea id="lib-raw-txt" rows="14" spellcheck="false" style="width:100%; font-family:monospace; font-size:0.8rem; line-height:1.35; background:#070b14; color:#e2e8f0; border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:0.6rem; resize:vertical;">Chargement des paroles...</textarea>
+                <div id="lib-raw-status" class="muted" style="margin-top:0.3rem;"></div>
+              </div>
+            </div>
+          </details>`
+        : ""
+    }
   `;
   modal.classList.remove("hidden");
 
@@ -808,22 +832,104 @@ async function openSongModal(song) {
 
   let libKaraokeCtrl = null;
   syncVideoWithAudio(document.getElementById("lib-audio"), document.getElementById("lib-video"));
+
+  async function refreshLibraryTxt() {
+    if (!song.txt_file) return;
+    try {
+      const res = await fetch(
+        `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.txt_file)}`,
+        { cache: "no-store" }
+      );
+      const txt = await res.text();
+      const libMount = document.getElementById("lib-karaoke");
+      const libAudio = document.getElementById("lib-audio");
+      if (libMount && libAudio) {
+        libKaraokeCtrl = attachKaraokeVisualizer(libMount, libAudio, parseUltrastarTxt(txt));
+      }
+      const rawArea = document.getElementById("lib-raw-txt");
+      if (rawArea) rawArea.value = txt;
+    } catch {
+      const rawArea = document.getElementById("lib-raw-txt");
+      if (rawArea) rawArea.value = "";
+    }
+  }
+
+  async function applyGapDelta(delta) {
+    if (!Number.isFinite(delta) || delta === 0) return;
+    const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/shift-gap`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ delta_ms: Math.round(delta) }),
+    });
+    if (r.ok) {
+      const d = await r.json();
+      document.getElementById("modal-gap-pill").textContent = `#GAP: ${d.gap}`;
+      const gapSt = document.getElementById("lib-gap-status");
+      if (gapSt) gapSt.textContent = `#GAP: ${d.gap} ms`;
+      if (libKaraokeCtrl) libKaraokeCtrl.updateGap(d.gap);
+      const rawArea = document.getElementById("lib-raw-txt");
+      if (rawArea && rawArea.value) {
+        rawArea.value = rawArea.value.replace(/^#GAP:.*$/m, `#GAP:${d.gap}`);
+      }
+      loadLibraryPage(false, false);
+    }
+  }
+
   body.querySelectorAll("[data-lib-gap]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const delta = Number(btn.dataset.libGap);
-      const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/shift-gap`, {
-        method: "POST",
+    btn.addEventListener("click", () => applyGapDelta(Number(btn.dataset.libGap)));
+  });
+
+  const gapApplyBtn = document.getElementById("lib-gap-apply");
+  if (gapApplyBtn) {
+    gapApplyBtn.addEventListener("click", () => {
+      const customEl = document.getElementById("lib-gap-custom");
+      applyGapDelta(Number(customEl ? customEl.value : 0));
+    });
+  }
+
+  const copyTxtBtn = document.getElementById("lib-copy-txt");
+  if (copyTxtBtn) {
+    copyTxtBtn.addEventListener("click", async () => {
+      const rawArea = document.getElementById("lib-raw-txt");
+      const rawSt = document.getElementById("lib-raw-status");
+      if (!rawArea) return;
+      try {
+        await navigator.clipboard.writeText(rawArea.value);
+        if (rawSt) rawSt.textContent = "Copié dans le presse-papiers.";
+      } catch {
+        rawArea.select();
+        if (rawSt) rawSt.textContent = "Texte sélectionné (Ctrl+C pour copier).";
+      }
+    });
+  }
+
+  const saveTxtBtn = document.getElementById("lib-save-txt");
+  if (saveTxtBtn) {
+    saveTxtBtn.addEventListener("click", async () => {
+      const rawArea = document.getElementById("lib-raw-txt");
+      const rawSt = document.getElementById("lib-raw-status");
+      if (!rawArea) return;
+      saveTxtBtn.disabled = true;
+      if (rawSt) rawSt.textContent = "Enregistrement du .txt...";
+      const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/txt`, {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ delta_ms: delta }),
+        body: JSON.stringify({ content: rawArea.value }),
       });
+      saveTxtBtn.disabled = false;
       if (r.ok) {
         const d = await r.json();
         document.getElementById("modal-gap-pill").textContent = `#GAP: ${d.gap}`;
-        if (libKaraokeCtrl) libKaraokeCtrl.updateGap(d.gap);
+        const gapSt = document.getElementById("lib-gap-status");
+        if (gapSt) gapSt.textContent = `#GAP: ${d.gap} ms`;
+        if (rawSt) rawSt.textContent = "Fichier .txt enregistré.";
+        await refreshLibraryTxt();
         loadLibraryPage(false, false);
+      } else {
+        if (rawSt) rawSt.textContent = "Erreur lors de l'enregistrement du .txt.";
       }
     });
-  });
+  }
 
   const libReviewBtn = document.getElementById("lib-review-btn");
   if (libReviewBtn) {
@@ -836,6 +942,7 @@ async function openSongModal(song) {
       libReviewBtn.disabled = false;
       if (r.ok && !d.skipped) {
         st.textContent = `Score ${d.score}/10 • ${d.fixes_applied} correction(s) • ${d.summary}`;
+        await refreshLibraryTxt();
       } else {
         st.textContent = d.reason || d.detail || "Revue ignorée";
       }
@@ -875,22 +982,7 @@ async function openSongModal(song) {
     });
   }
 
-  if (song.txt_file) {
-    try {
-      const res = await fetch(
-        `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.txt_file)}`
-      );
-      const txt = await res.text();
-      const libMount = document.getElementById("lib-karaoke");
-      const libAudio = document.getElementById("lib-audio");
-      if (libMount && libAudio) {
-        libKaraokeCtrl = attachKaraokeVisualizer(libMount, libAudio, parseUltrastarTxt(txt));
-      }
-      document.getElementById("modal-txt").innerHTML = `<pre>${escapeHtml(txt.slice(0, 8000))}</pre>`;
-    } catch {
-      document.getElementById("modal-txt").innerHTML = "";
-    }
-  }
+  await refreshLibraryTxt();
 }
 
 document.getElementById("modal-close").addEventListener("click", () => {

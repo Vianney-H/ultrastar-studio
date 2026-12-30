@@ -294,6 +294,10 @@ async def api_delete_library_song(folder_name: str) -> dict[str, str]:
     return {"status": "deleted"}
 
 
+class UpdateRawTxtRequest(BaseModel):
+    content: str
+
+
 @app.post("/api/library/{folder_name}/shift-gap")
 async def api_shift_library_gap(folder_name: str, req: ShiftGapRequest) -> dict[str, int]:
     song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
@@ -302,6 +306,27 @@ async def api_shift_library_gap(folder_name: str, req: ShiftGapRequest) -> dict[
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"gap": new_gap}
+
+
+@app.put("/api/library/{folder_name}/txt")
+async def api_update_library_txt(folder_name: str, req: UpdateRawTxtRequest) -> dict[str, str]:
+    song_dir = _safe_resolve_dir(settings.library_dir, folder_name)
+    txt_files = list(song_dir.glob("*.txt"))
+    if not txt_files:
+        for child in sorted(song_dir.iterdir()):
+            if child.is_dir():
+                sub = list(child.glob("*.txt"))
+                if sub:
+                    txt_files = sub
+                    break
+    if not txt_files:
+        raise HTTPException(status_code=404, detail="Fichier .txt introuvable")
+    content = req.content.replace("\r\n", "\n")
+    if not content.endswith("\n"):
+        content += "\n"
+    await asyncio.to_thread(txt_files[0].write_text, content, "utf-8")
+    headers = await asyncio.to_thread(parse_ultrastar_headers, txt_files[0])
+    return {"status": "saved", "gap": headers.get("GAP", "0")}
 
 
 @app.post("/api/library/{folder_name}/review")
