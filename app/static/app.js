@@ -1,3 +1,5 @@
+import { attachKaraokeVisualizer, parseUltrastarTxt } from "/static/karaoke.js";
+
 const tabs = document.querySelectorAll(".tab-btn");
 const panels = document.querySelectorAll(".tab-panel");
 const PAGE_SIZE = 48;
@@ -415,7 +417,8 @@ async function openJobModal(jobId) {
     ${
       job.status === "ready" && (audioFile || videoFile)
         ? `<div class="media-box">
-            ${audioFile ? `<audio controls preload="none" src="/api/jobs/${job.id}/files/${encodePath(audioFile)}"></audio>` : ""}
+            ${audioFile ? `<audio id="jm-audio" controls preload="none" src="/api/jobs/${job.id}/files/${encodePath(audioFile)}"></audio>` : ""}
+            ${audioFile && txtFile ? `<div id="jm-karaoke" style="margin-top:0.6rem;"></div>` : ""}
             ${videoFile ? `<details style="margin-top:0.45rem;"><summary class="muted" style="cursor:pointer;">Aperçu vidéo</summary><video controls preload="none" style="margin-top:0.45rem;" src="/api/jobs/${job.id}/files/${encodePath(videoFile)}"></video></details>` : ""}
           </div>`
         : ""
@@ -455,6 +458,20 @@ async function openJobModal(jobId) {
     loadJobPreview(job.id, "process.log", true);
   }
 
+  let jmKaraokeCtrl = null;
+  if (job.status === "ready" && audioFile && txtFile) {
+    fetch(`/api/jobs/${job.id}/files/${encodePath(txtFile)}`)
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((txt) => {
+        const mount = document.getElementById("jm-karaoke");
+        const audio = document.getElementById("jm-audio");
+        if (mount && audio && txt) {
+          jmKaraokeCtrl = attachKaraokeVisualizer(mount, audio, parseUltrastarTxt(txt));
+        }
+      })
+      .catch(() => {});
+  }
+
   body.querySelectorAll("[data-gap]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const delta = Number(btn.dataset.gap);
@@ -467,6 +484,7 @@ async function openJobModal(jobId) {
       if (r.ok) {
         const d = await r.json();
         st.textContent = `#GAP: ${d.gap} ms`;
+        if (jmKaraokeCtrl) jmKaraokeCtrl.updateGap(d.gap);
         if (txtFile) loadJobPreview(job.id, txtFile, false);
       }
     });
@@ -711,7 +729,7 @@ async function openSongModal(song) {
         ? `<div class="warn-box" style="margin-bottom:0.75rem;">${song.issues.map((i) => escapeHtml((I18N[currentLang].issuesMap[i]) || i)).join(" • ")}</div>`
         : ""
     }
-    ${audioUrl ? `<div class="media-box"><audio controls preload="none" src="${audioUrl}"></audio></div>` : ""}
+    ${audioUrl ? `<div class="media-box"><audio id="lib-audio" controls preload="none" src="${audioUrl}"></audio>${song.txt_file ? `<div id="lib-karaoke" style="margin-top:0.6rem;"></div>` : ""}</div>` : ""}
     ${
       song.txt_file
         ? `<div class="actions" style="align-items:center;">
@@ -776,6 +794,7 @@ async function openSongModal(song) {
     }
   });
 
+  let libKaraokeCtrl = null;
   body.querySelectorAll("[data-lib-gap]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const delta = Number(btn.dataset.libGap);
@@ -787,6 +806,7 @@ async function openSongModal(song) {
       if (r.ok) {
         const d = await r.json();
         document.getElementById("modal-gap-pill").textContent = `#GAP: ${d.gap}`;
+        if (libKaraokeCtrl) libKaraokeCtrl.updateGap(d.gap);
         loadLibraryPage(false, false);
       }
     });
@@ -848,6 +868,11 @@ async function openSongModal(song) {
         `/api/library/${encodeURIComponent(song.folder_name)}/files/${encodePath(song.txt_file)}`
       );
       const txt = await res.text();
+      const libMount = document.getElementById("lib-karaoke");
+      const libAudio = document.getElementById("lib-audio");
+      if (libMount && libAudio) {
+        libKaraokeCtrl = attachKaraokeVisualizer(libMount, libAudio, parseUltrastarTxt(txt));
+      }
       document.getElementById("modal-txt").innerHTML = `<pre>${escapeHtml(txt.slice(0, 8000))}</pre>`;
     } catch {
       document.getElementById("modal-txt").innerHTML = "";
