@@ -181,3 +181,60 @@ def test_gemini_review_preserves_spaces_and_rebuilds_line_breaks(tmp_path: Path,
     assert "- 20" not in out
     assert "- 16" in out
     assert "- 36" in out
+
+
+def test_gemini_review_adds_missing_space_and_removes_extra_words(tmp_path: Path, monkeypatch) -> None:
+    song_dir = tmp_path / "Angele - Oui ou Non"
+    song_dir.mkdir()
+    txt = song_dir / "song.txt"
+    txt.write_text(
+        "\n".join(
+            [
+                "#TITLE:Oui ou Non",
+                "#ARTIST:Angèle",
+                ": 10 2 10 faire ",
+                ": 14 2 10 de ",
+                ": 18 2 10  de ",
+                ": 22 2 10  stories",
+                ": 26 2 10  feras",
+                ": 30 2 10 marcher ",
+                "E",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(settings, "gemini_api_key", "fake-key")
+    monkeypatch.setattr(gemini_review, "fetch_reference_lyrics", lambda a, t: "faire des stories\nferas marcher")
+
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "candidates": [
+            {
+                "content": {
+                    "parts": [
+                        {
+                            "text": (
+                                '{"score": 9, "summary": "OK", '
+                                '"fixes": [{"i": 2, "t": ""}, {"i": 5, "t": " marcher "}], '
+                                '"line_starts": [4]}'
+                            )
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    monkeypatch.setattr(gemini_review.httpx, "post", lambda *a, **kw: fake_resp)
+
+    res = gemini_review.review_song_lyrics(song_dir, title="Oui ou Non", artist="Angèle")
+    assert res["skipped"] is False
+    assert res["fixes_applied"] == 2
+
+    out = txt.read_text(encoding="utf-8").splitlines()
+    # Duplicate ' de ' removed
+    assert not any("18 2 10" in l for l in out)
+    # Missing space before 'marcher ' added
+    assert ": 30 2 10  marcher " in out
