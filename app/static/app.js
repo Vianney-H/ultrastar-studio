@@ -1,4 +1,4 @@
-const { attachKaraokeVisualizer, parseUltrastarTxt, syncVideoWithAudio } = window.KaraokeUI;
+const { attachKaraokeVisualizer, parseUltrastarTxt, syncVideoWithAudio } = window.KaraokeUI || {};
 
 const tabs = document.querySelectorAll(".tab-btn");
 const panels = document.querySelectorAll(".tab-panel");
