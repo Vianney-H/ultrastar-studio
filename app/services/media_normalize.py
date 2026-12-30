@@ -115,20 +115,52 @@ def normalize_ultrastar_media(song_dir: Path) -> dict[str, object]:
                 replacements[item.name] = dst_v.name
                 video_converted.append(dst_v.name)
 
-    if replacements:
-        for txt_path in target_dir.glob("*.txt"):
-            lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
-            out: list[str] = []
-            for line in lines:
-                m = HEADER_RE.match(line.strip())
-                if m and m.group(1).upper() in {"MP3", "AUDIO", "VOCALS", "INSTRUMENTAL", "VIDEO"}:
-                    key = m.group(1).upper()
-                    val = m.group(2).strip()
-                    if val in replacements:
-                        out.append(f"#{key}:{replacements[val]}")
-                        continue
-                out.append(line)
-            txt_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    main_mp3 = next(
+        (
+            f.name
+            for f in sorted(target_dir.iterdir())
+            if f.is_file()
+            and f.suffix.lower() == ".mp3"
+            and "[vocals]" not in f.name.lower()
+            and "[instrumental]" not in f.name.lower()
+            and "[karaoke]" not in f.name.lower()
+        ),
+        None,
+    )
+
+    for txt_path in target_dir.glob("*.txt"):
+        lines = txt_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        out: list[str] = []
+        has_mp3 = False
+        audio_header_val: str | None = None
+        for line in lines:
+            m = HEADER_RE.match(line.strip())
+            if m:
+                key = m.group(1).upper()
+                val = m.group(2).strip()
+                if key == "VERSION":
+                    # UltraStar Deluxe 2020 rejects #VERSION:1.2.0
+                    continue
+                if key in {"MP3", "AUDIO", "VOCALS", "INSTRUMENTAL", "VIDEO"} and val in replacements:
+                    val = replacements[val]
+                    out.append(f"#{key}:{val}")
+                    if key == "MP3":
+                        has_mp3 = True
+                    elif key == "AUDIO":
+                        audio_header_val = val
+                    continue
+                if key == "MP3":
+                    has_mp3 = True
+                elif key == "AUDIO":
+                    audio_header_val = val
+            out.append(line)
+
+        if not has_mp3:
+            mp3_target = audio_header_val or main_mp3
+            if mp3_target:
+                out.insert(0, f"#MP3:{mp3_target}")
+
+        txt_path.write_text("\n".join(out) + "\n", encoding="utf-8")
 
     splits_added = 0
     for txt_path in target_dir.glob("*.txt"):

@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import time
@@ -27,6 +28,7 @@ def query_library_page(
     limit: int = 48,
     issues_only: bool = False,
     ai_only: bool = False,
+    low_score_only: bool = False,
     force_refresh: bool = False,
 ) -> dict[str, object]:
     """Return a filtered, paginated slice of the cached UltraStar library."""
@@ -37,6 +39,12 @@ def query_library_page(
         filtered = [s for s in filtered if s.issues]
     if ai_only:
         filtered = [s for s in filtered if s.ai_generated]
+    if low_score_only:
+        filtered = [
+            s
+            for s in filtered
+            if s.ai_generated and s.review_score is not None and s.review_score < 8
+        ]
     if needle:
         filtered = [
             s
@@ -46,11 +54,15 @@ def query_library_page(
     total = len(filtered)
     issues_count = sum(1 for s in songs if s.issues)
     ai_count = sum(1 for s in songs if s.ai_generated)
+    low_score_count = sum(
+        1 for s in songs if s.ai_generated and s.review_score is not None and s.review_score < 8
+    )
     slice_items = filtered[offset : offset + limit]
     return {
         "total_all": len(songs),
         "issues_count": issues_count,
         "ai_count": ai_count,
+        "low_score_count": low_score_count,
         "total": total,
         "offset": offset,
         "items": slice_items,
@@ -88,7 +100,7 @@ def _find_song_dir(root: Path) -> Path:
     if any(root.glob("*.txt")):
         return root
     for child in sorted(root.iterdir()):
-        if child.is_dir() and any(child.glob("*.txt")):
+        if child.is_dir() and not child.name.startswith(("_", ".")) and any(child.glob("*.txt")):
             return child
     return root
 
@@ -164,6 +176,21 @@ def list_library_songs(
         if not cover_file:
             issues.append("missing_cover")
 
+        review_score: int | None = None
+        used_reference_lyrics: bool | None = None
+        review_path = entry / "review.json"
+        if review_path.is_file():
+            try:
+                rev = json.loads(review_path.read_text(encoding="utf-8"))
+                if isinstance(rev, dict):
+                    raw_score = rev.get("score")
+                    if isinstance(raw_score, (int, float)):
+                        review_score = int(round(raw_score))
+                    if "used_reference_lyrics" in rev:
+                        used_reference_lyrics = bool(rev.get("used_reference_lyrics"))
+            except (OSError, ValueError):
+                pass
+
         songs.append(
             LibrarySong(
                 folder_name=entry.name,
@@ -176,6 +203,8 @@ def list_library_songs(
                 gap=headers.get("GAP"),
                 comment=comment,
                 ai_generated=ai_generated,
+                review_score=review_score,
+                used_reference_lyrics=used_reference_lyrics,
                 issues=issues,
                 txt_file=txt_files[0].name if txt_files else None,
                 audio_file=audio_file,
@@ -196,6 +225,7 @@ def promote_staging_to_library(
     staging_folder: Path,
     target_name: str,
     library_dir: Path | None = None,
+    overwrite: bool = False,
 ) -> Path:
     """Move a completed song package from staging into the main UltraStar library."""
     base = library_dir or settings.library_dir
@@ -204,16 +234,23 @@ def promote_staging_to_library(
     source_dir = _find_song_dir(staging_folder)
     safe_name = sanitize_folder_name(target_name)
     dest = base / safe_name
-    counter = 2
-    while dest.exists():
-        dest = base / f"{safe_name} ({counter})"
-        counter += 1
+    if not overwrite:
+        counter = 2
+        while dest.exists():
+            dest = base / f"{safe_name} ({counter})"
+            counter += 1
 
     dest.mkdir(parents=True, exist_ok=True)
+    skip_names = {"status.json", "process.log", "cache", "_prefetch", "_local_input", ".reference_lyrics.json"}
     for item in source_dir.iterdir():
-        if item.name in {"status.json", "process.log", "review.json", "cache"}:
+        if item.name in skip_names:
             continue
         shutil.move(str(item), str(dest / item.name))
+
+    # Preserve review.json if it lives at staging_folder root while song files were nested
+    root_review = staging_folder / "review.json"
+    if source_dir != staging_folder and root_review.is_file():
+        shutil.move(str(root_review), str(dest / "review.json"))
 
     for txt_file in dest.glob("*.txt"):
         _ensure_ai_tag(txt_file)

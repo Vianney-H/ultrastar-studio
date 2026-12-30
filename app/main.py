@@ -29,6 +29,7 @@ from app.services.library import (
     update_library_song_metadata,
 )
 from app.services.media_normalize import normalize_ultrastar_media
+from app.services.metadata import clean_youtube_metadata
 from app.services.notify import send_gotify
 from app.services.runtime_settings import (
     get_public_settings,
@@ -124,12 +125,33 @@ async def api_test_gotify() -> dict[str, object]:
     return {"ok": ok, "detail": detail}
 
 
+def _norm_lookup_key(artist: str | None, title: str | None) -> tuple[str, str]:
+    import re
+    a = re.sub(r"[^\w]+", " ", (artist or "").lower()).strip()
+    t = re.sub(r"[^\w]+", " ", (title or "").lower()).strip()
+    return a, t
+
+
 @app.get("/api/search", response_model=list[YouTubeSearchResult])
 async def api_search(q: str = Query(..., min_length=1)) -> list[YouTubeSearchResult]:
     try:
-        return await search_youtube(q, max_results=5)
+        results = await search_youtube(q, max_results=5)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"YouTube search failed: {exc}") from exc
+
+    songs = await asyncio.to_thread(list_library_songs, None, False)
+    lib_index: dict[tuple[str, str], str] = {}
+    for s in songs:
+        key = _norm_lookup_key(s.artist, s.title)
+        if key[1]:
+            lib_index[key] = s.folder_name
+    for item in results:
+        c_artist, c_title = clean_youtube_metadata(item.title, item.channel)
+        match_folder = lib_index.get(_norm_lookup_key(c_artist, c_title))
+        if match_folder:
+            item.in_library = True
+            item.library_folder = match_folder
+    return results
 
 
 @app.get("/api/usdb/check")
@@ -158,7 +180,9 @@ async def api_promote_all_ready() -> dict[str, object]:
             continue
         _, job_dir = found
         target_name = job_manager.get_target_library_name(job)
-        dest = promote_staging_to_library(job_dir, target_name)
+        dest = promote_staging_to_library(
+            job_dir, target_name, overwrite=bool(job.source_library_folder)
+        )
         try:
             update_library_song_metadata(dest, title=job.title, artist=job.artist)
         except FileNotFoundError:
@@ -179,7 +203,9 @@ async def api_promote_job(job_id: str, folder_name: str | None = None) -> dict[s
             detail=f"Job is not ready yet (current status: {job.status.value})",
         )
     target_name = folder_name or job_manager.get_target_library_name(job)
-    dest = promote_staging_to_library(job_dir, target_name)
+    dest = promote_staging_to_library(
+        job_dir, target_name, overwrite=bool(job.source_library_folder)
+    )
     try:
         update_library_song_metadata(dest, title=job.title, artist=job.artist)
     except FileNotFoundError:
@@ -260,10 +286,11 @@ async def api_list_library_page(
     limit: int = Query(48, ge=1, le=200),
     issues_only: bool = False,
     ai_only: bool = False,
+    low_score_only: bool = False,
     refresh: bool = False,
 ) -> dict[str, object]:
     return await asyncio.to_thread(
-        query_library_page, q, offset, limit, issues_only, ai_only, refresh
+        query_library_page, q, offset, limit, issues_only, ai_only, low_score_only, refresh
     )
 
 
@@ -361,6 +388,49 @@ async def api_regenerate_library_song(folder_name: str) -> JobRecord:
     artist = headers.get("ARTIST") or ""
     video_url = (headers.get("VIDEOURL") or "").strip()
 
+    audio_exts = {".mp3", ".ogg", ".wav", ".m4a", ".opus"}
+    song_files = sorted(f for f in song_dir.iterdir() if f.is_file())
+    vocals_path: Path | None = None
+    v_hdr = (headers.get("VOCALS") or "").strip()
+    if v_hdr and (song_dir / v_hdr).is_file():
+        vocals_path = song_dir / v_hdr
+    else:
+        vocals_path = next(
+            (f for f in song_files if "[vocals]" in f.name.lower() and f.suffix.lower() in audio_exts),
+            None,
+        )
+
+    main_audio_path: Path | None = None
+    a_hdr = (headers.get("MP3") or headers.get("AUDIO") or "").strip()
+    if a_hdr and (song_dir / a_hdr).is_file():
+        main_audio_path = song_dir / a_hdr
+    else:
+        main_audio_path = next(
+            (
+                f
+                for f in song_files
+                if f.suffix.lower() in audio_exts
+                and "[vocals]" not in f.name.lower()
+                and "[instrumental]" not in f.name.lower()
+                and "[karaoke]" not in f.name.lower()
+            ),
+            None,
+        )
+
+    local_src = vocals_path or main_audio_path
+    if local_src is not None:
+        return job_manager.create_job(
+            CreateJobRequest(
+                query=f"{artist} - {title}".strip(" -"),
+                youtube_url=video_url or f"local://{song_dir.name}",
+                title=title,
+                artist=artist or None,
+                source_library_folder=song_dir.name,
+                disable_separation=bool(vocals_path),
+            ),
+            local_source_file=local_src,
+        )
+
     if not video_url:
         query = f"{artist} - {title}".strip(" -")
         results = await search_youtube(query, max_results=1)
@@ -374,6 +444,7 @@ async def api_regenerate_library_song(folder_name: str) -> JobRecord:
             youtube_url=video_url,
             title=title,
             artist=artist or None,
+            source_library_folder=song_dir.name,
         )
     )
 

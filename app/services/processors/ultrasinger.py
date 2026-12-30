@@ -24,6 +24,12 @@ class UltraSingerLocalProcessor(SongProcessor):
         youtube_url: str,
         output_dir: Path,
         on_progress: ProgressCallback,
+        title: str = "",
+        artist: str = "",
+        local_input_path: Path | None = None,
+        disable_separation: bool = False,
+        language_hint: str | None = None,
+        ref_json_path: Path | None = None,
     ) -> None:
         entrypoint = settings.ultrasinger_dir / "src" / "UltraSinger.py"
         if not entrypoint.exists():
@@ -33,10 +39,11 @@ class UltraSingerLocalProcessor(SongProcessor):
                 f"UltraSinger entrypoint not found under {settings.ultrasinger_dir}"
             )
 
+        input_arg = str(local_input_path) if local_input_path else youtube_url
         ultrasinger_args = [
             str(entrypoint),
             "-i",
-            youtube_url,
+            input_arg,
             "-o",
             str(output_dir),
             "--whisper",
@@ -44,14 +51,28 @@ class UltraSingerLocalProcessor(SongProcessor):
             "--metadata_source",
             "tags",
         ]
+        if language_hint:
+            ultrasinger_args.extend(["--language", language_hint])
+        if disable_separation:
+            ultrasinger_args.extend(["--disable_separation", "--disable_karaoke"])
         if settings.force_cpu:
             ultrasinger_args.append("--force_cpu")
 
         # Disable MKLDNN/oneDNN when running on CPU so virtualized kvm64 CPUs
         # do not crash in F.conv1d with "RuntimeError: could not create a primitive".
+        studio_root = str(Path(__file__).resolve().parents[3])
+        hook_snippet = ""
+        if ref_json_path is not None and Path(ref_json_path).is_file():
+            hook_snippet = (
+                "from app.services.processors.lrclib_align import install_whisper_module_hook; "
+                f"install_whisper_module_hook({str(ref_json_path)!r}); "
+            )
         bootstrap = (
             "import runpy, sys, torch; "
+            f"sys.path.insert(0, {studio_root!r}); "
+            f"sys.path.insert(0, {str(entrypoint.parent)!r}); "
             "torch.backends.mkldnn.enabled = False; "
+            f"{hook_snippet}"
             f"sys.argv = {ultrasinger_args!r}; "
             f"runpy.run_path({str(entrypoint)!r}, run_name='__main__')"
         )
@@ -60,7 +81,12 @@ class UltraSingerLocalProcessor(SongProcessor):
         log_path = output_dir / "process.log"
         self._stage = JobStatus.DOWNLOADING
         self._last_pct = 10
-        on_progress(JobStatus.DOWNLOADING, 10, "Téléchargement depuis YouTube")
+        init_label = (
+            "Préparation depuis les fichiers locaux"
+            if local_input_path
+            else "Téléchargement depuis YouTube"
+        )
+        on_progress(JobStatus.DOWNLOADING, 10, init_label)
 
         with log_path.open("w", encoding="utf-8") as log_file:
             proc = subprocess.Popen(

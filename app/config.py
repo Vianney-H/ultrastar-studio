@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     modal_auth_token: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    auto_promote_min_score: int = 0
 
 
 settings = Settings()

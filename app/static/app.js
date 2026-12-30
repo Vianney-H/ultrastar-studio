@@ -226,6 +226,7 @@ document.getElementById("search-form").addEventListener("submit", async (e) => {
         <div class="yt-meta">
           <div class="yt-title">${escapeHtml(item.title)}</div>
           <div class="muted">${escapeHtml(item.channel || "Chaîne inconnue")} • ${formatDuration(item.duration_seconds)}</div>
+          ${item.in_library ? `<div class="song-meta"><span class="pill" style="color:#fde68a; border-color:rgba(245,158,11,0.5);">Déjà dans la bibliothèque</span></div>` : ""}
         </div>
         <button class="primary" type="button">Générer</button>
       `;
@@ -258,6 +259,27 @@ async function createJob(query, item) {
 let latestJobs = [];
 let openJobId = null;
 
+function renderJobBadges(job) {
+  const pills = [];
+  if (job.source_library_folder) {
+    pills.push(`<span class="pill">${job.disable_separation ? "Régén. locale • Sans Demucs" : "Régénération locale"}</span>`);
+  }
+  if (job.alignment_mode === "synced_lrc") {
+    pills.push(`<span class="pill" style="color:#86efac; border-color:rgba(34,197,94,0.45);">LRCLIB Sync</span>`);
+  } else if (job.alignment_mode === "plain_fuzzy") {
+    pills.push(`<span class="pill" style="color:#7dd3fc; border-color:rgba(56,189,248,0.45);">LRCLIB Texte</span>`);
+  }
+  if (job.review_score !== null && job.review_score !== undefined) {
+    const good = job.review_score >= 8;
+    const style = good
+      ? "color:#86efac; border-color:rgba(34,197,94,0.45);"
+      : "color:#fde68a; border-color:rgba(245,158,11,0.5);";
+    const label = good ? `IA ${job.review_score}/10` : `IA ${job.review_score}/10 • À vérifier`;
+    pills.push(`<span class="pill" style="${style}">${escapeHtml(label)}</span>`);
+  }
+  return pills.length ? `<div class="song-meta">${pills.join("")}</div>` : "";
+}
+
 async function refreshStaging() {
   try {
     const res = await fetch("/api/jobs");
@@ -273,7 +295,7 @@ async function refreshStaging() {
 
     const readyCount = jobs.filter((j) => j.status === "ready").length;
     const activeCount = jobs.filter((j) =>
-      ["downloading", "separating", "transcribing", "pitching"].includes(j.status)
+      ["downloading", "separating", "transcribing", "pitching", "reviewing"].includes(j.status)
     ).length;
     const queuedCount = jobs.filter((j) => j.status === "queued").length;
     const failedCount = jobs.filter((j) => j.status === "failed").length;
@@ -333,6 +355,7 @@ async function refreshStaging() {
               <span>•</span>
               <span>${escapeHtml(formatJobTiming(job))}</span>
             </div>
+            ${renderJobBadges(job)}
             ${
               job.status !== "ready" && job.status !== "queued"
                 ? `<div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>`
@@ -564,6 +587,8 @@ function updateJobModalLive(job) {
     </div>
     <div class="progress-bar"><div class="progress-fill" style="width:${job.progress}%"></div></div>
     <div class="muted" style="margin-top:0.35rem;">${escapeHtml(job.step_label)}</div>
+    ${renderJobBadges(job)}
+    ${job.review_summary ? `<div class="muted" style="margin-top:0.25rem;">${escapeHtml(job.review_summary)}</div>` : ""}
     ${job.last_log_line ? `<div class="muted" style="font-family:monospace; font-size:0.75rem; margin-top:0.25rem; word-break:break-all;">${escapeHtml(job.last_log_line)}</div>` : ""}
     ${job.error ? `<div class="warn-box" style="border-color:var(--err); color:#fca5a5;">${escapeHtml(job.error)}</div>` : ""}
   `;
@@ -595,6 +620,7 @@ let libraryTotal = 0;
 let libraryOffset = 0;
 let issuesOnly = false;
 let aiOnly = false;
+let lowScoreOnly = false;
 let filterTimer = null;
 
 document.getElementById("ai-filter-btn").addEventListener("click", () => {
@@ -602,6 +628,14 @@ document.getElementById("ai-filter-btn").addEventListener("click", () => {
   const btn = document.getElementById("ai-filter-btn");
   btn.classList.toggle("primary", aiOnly);
   btn.classList.toggle("secondary", !aiOnly);
+  loadLibraryPage(false, false);
+});
+
+document.getElementById("low-score-filter-btn").addEventListener("click", () => {
+  lowScoreOnly = !lowScoreOnly;
+  const btn = document.getElementById("low-score-filter-btn");
+  btn.classList.toggle("primary", lowScoreOnly);
+  btn.classList.toggle("secondary", !lowScoreOnly);
   loadLibraryPage(false, false);
 });
 
@@ -627,12 +661,14 @@ async function loadLibraryPage(forceRefresh = false, append = false) {
       limit: String(PAGE_SIZE),
       issues_only: issuesOnly ? "true" : "false",
       ai_only: aiOnly ? "true" : "false",
+      low_score_only: lowScoreOnly ? "true" : "false",
       refresh: forceRefresh ? "true" : "false",
     });
     const res = await fetch(`/api/library/page?${params.toString()}`);
     const data = await res.json();
     document.getElementById("library-count").textContent = data.total_all;
     document.getElementById("ai-count").textContent = data.ai_count ?? 0;
+    document.getElementById("low-score-count").textContent = data.low_score_count ?? 0;
     document.getElementById("issues-count").textContent = data.issues_count ?? 0;
     libraryTotal = data.total;
     libraryItems = append ? [...libraryItems, ...data.items] : data.items;
@@ -675,6 +711,7 @@ function renderLibrary() {
         <div class="song-artist">${escapeHtml(s.artist)}</div>
         <div class="song-meta">
           ${s.ai_generated ? `<span class="pill pill-ai">IA</span>` : ""}
+          ${s.review_score !== null && s.review_score !== undefined ? `<span class="pill" style="${s.review_score >= 8 ? "color:#86efac; border-color:rgba(34,197,94,0.45);" : "color:#fde68a; border-color:rgba(245,158,11,0.5);"}">★ ${s.review_score}/10</span>` : ""}
           ${s.issues && s.issues.length ? `<span class="pill" style="color:#fde68a; border-color:rgba(245,158,11,0.5);">⚠ ${s.issues.length}</span>` : ""}
           ${s.language ? `<span class="pill">${escapeHtml(s.language)}</span>` : ""}
           ${s.bpm ? `<span class="pill">${escapeHtml(s.bpm)} BPM</span>` : ""}
@@ -721,6 +758,8 @@ async function openSongModal(song) {
     ${coverUrl && !videoUrl ? `<img src="${coverUrl}" alt="" style="width:100%; max-height:220px; object-fit:cover; border-radius:8px; margin-bottom:0.75rem;" />` : ""}
     <div class="song-meta" style="margin-bottom:0.75rem;">
       ${song.ai_generated ? `<span class="pill pill-ai">Généré par IA</span>` : ""}
+      ${song.review_score !== null && song.review_score !== undefined ? `<span class="pill" style="${song.review_score >= 8 ? "color:#86efac; border-color:rgba(34,197,94,0.45);" : "color:#fde68a; border-color:rgba(245,158,11,0.5);"}">★ ${song.review_score}/10</span>` : ""}
+      ${song.used_reference_lyrics ? `<span class="pill">LRCLIB</span>` : ""}
       ${song.language ? `<span class="pill">${escapeHtml(song.language)}</span>` : ""}
       ${song.bpm ? `<span class="pill">${escapeHtml(song.bpm)} BPM</span>` : ""}
       ${song.gap ? `<span class="pill" id="modal-gap-pill">#GAP: ${escapeHtml(song.gap)}</span>` : `<span class="pill" id="modal-gap-pill">#GAP: 0</span>`}
@@ -970,7 +1009,10 @@ async function openSongModal(song) {
   const libRegenBtn = document.getElementById("lib-regen-btn");
   if (libRegenBtn) {
     libRegenBtn.addEventListener("click", async () => {
-      if (!confirm(`Régénérer le .txt pour « ${song.artist} - ${song.title} » dans En cours ?`)) return;
+      const localNote = song.audio_file
+        ? "\n(Régénération locale rapide à partir des fichiers existants — sans re-téléchargement YouTube)"
+        : "";
+      if (!confirm(`Régénérer le .txt pour « ${song.artist} - ${song.title} » dans En cours ?${localNote}`)) return;
       libRegenBtn.disabled = true;
       const r = await fetch(`/api/library/${encodeURIComponent(song.folder_name)}/regenerate`, { method: "POST" });
       libRegenBtn.disabled = false;
@@ -1033,6 +1075,7 @@ document.getElementById("settings-btn").addEventListener("click", async () => {
     document.getElementById("set-gemini-key").placeholder = s.gemini_api_key_set
       ? "•••••• (configuré — laisser vide pour conserver)"
       : "AIza... (laisser vide si non utilisé)";
+    document.getElementById("set-auto-promote").value = String(s.auto_promote_min_score ?? 0);
   }
   settingsModal.classList.remove("hidden");
 });
@@ -1051,6 +1094,7 @@ async function saveSettingsForm() {
     force_cpu: document.getElementById("set-force-cpu").checked,
     gotify_url: document.getElementById("set-gotify-url").value.trim(),
     modal_endpoint_url: document.getElementById("set-modal-url").value.trim(),
+    auto_promote_min_score: Math.min(10, Math.max(0, parseInt(document.getElementById("set-auto-promote").value, 10) || 0)),
   };
   const gTok = document.getElementById("set-gotify-token").value.trim();
   if (gTok) payload.gotify_token = gTok;

@@ -14,6 +14,7 @@ EDITABLE_FIELDS = {
     "modal_endpoint_url",
     "modal_auth_token",
     "gemini_api_key",
+    "auto_promote_min_score",
 }
 SECRET_FIELDS = {"gotify_token", "modal_auth_token", "gemini_api_key"}
 
@@ -87,4 +88,5 @@ def get_public_settings() -> dict[str, Any]:
         "modal_endpoint_url": settings.modal_endpoint_url,
         "modal_auth_token_set": bool(settings.modal_auth_token.strip()),
         "gemini_api_key_set": bool(settings.gemini_api_key.strip()),
+        "auto_promote_min_score": settings.auto_promote_min_score,
     }

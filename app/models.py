@@ -22,6 +22,8 @@ class YouTubeSearchResult(BaseModel):
     duration_seconds: Optional[int] = None
     thumbnail: Optional[str] = None
     url: str
+    in_library: bool = False
+    library_folder: Optional[str] = None
 
 
 class CreateJobRequest(BaseModel):
@@ -29,6 +31,9 @@ class CreateJobRequest(BaseModel):
     youtube_url: str = Field(..., min_length=5, description="Selected YouTube URL")
     title: Optional[str] = None
     artist: Optional[str] = None
+    source_library_folder: Optional[str] = None
+    local_input_path: Optional[str] = None
+    disable_separation: bool = False
 
 
 class JobRecord(BaseModel):
@@ -38,6 +43,13 @@ class JobRecord(BaseModel):
     youtube_url: str
     title: str
     artist: Optional[str] = None
+    source_library_folder: Optional[str] = None
+    local_input_path: Optional[str] = None
+    disable_separation: bool = False
+    review_score: Optional[int] = None
+    review_summary: Optional[str] = None
+    used_reference_lyrics: bool = False
+    alignment_mode: Optional[str] = None
     status: JobStatus = JobStatus.QUEUED
     progress: int = 0
     step_label: str = "En attente dans la file"
@@ -65,6 +77,8 @@ class LibrarySong(BaseModel):
     gap: Optional[str] = None
     comment: Optional[str] = None
     ai_generated: bool = False
+    review_score: Optional[int] = None
+    used_reference_lyrics: Optional[bool] = None
     issues: list[str] = Field(default_factory=list)
     txt_file: Optional[str] = None
     audio_file: Optional[str] = None
@@ -92,3 +106,4 @@ class UpdateSettingsRequest(BaseModel):
     modal_endpoint_url: Optional[str] = None
     modal_auth_token: Optional[str] = None
     gemini_api_key: Optional[str] = None
+    auto_promote_min_score: Optional[int] = Field(default=None, ge=0, le=10)

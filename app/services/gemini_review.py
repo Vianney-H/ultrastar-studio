@@ -142,64 +142,85 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
     if not indexed_notes:
         return {"skipped": True, "reason": "Aucune note trouvée dans le .txt"}
 
-    # Limit payload size for safety on very long tracks
-    sample = [{"i": pos, "t": text} for pos, (_, _, text) in enumerate(indexed_notes[:600])]
     ref_lyrics = fetch_reference_lyrics(artist, title)
     ref_block = (
         f"\nOfficial reference lyrics (use these to fix misheard words/typos):\n{ref_lyrics[:4000]}\n"
         if ref_lyrics
         else ""
     )
-    prompt = (
-        f"You are reviewing an UltraStar karaoke .txt file for '{artist} - {title}'.\n"
-        f"{ref_block}"
-        "Each item in `notes` has an index `i` and syllable/word text `t` (note: leading or trailing spaces in `t` mark word boundaries in UltraStar and MUST be preserved).\n"
-        "1) Rate overall lyric transcription quality from 1 to 10.\n"
-        "2) Provide a short 1-sentence summary in French.\n"
-        "3) List fixes in `fixes` as {\"i\": int, \"t\": str}:\n"
-        "   - Fix spelling/transcription/proper-noun errors (keep original leading/trailing whitespace).\n"
-        "   - Fix MISSING SPACES between separate words: if `notes[i].t` has no trailing space AND `notes[i+1].t` has no leading space and they are distinct words (not syllables of one word), add a leading space to `notes[i+1].t` (e.g. {\"i\": i+1, \"t\": \" marcher \"}).\n"
-        "   - Remove EXTRA/DUPLICATE/HALLUCINATED words not in the official lyrics (e.g. repeated 'de de', stray filler words) by setting {\"i\": int, \"t\": \"\"}.\n"
-        "4) List `line_starts`: sorted note indices `i` (> 0) for EVERY new karaoke line so phrases match the official lyric lines / natural grammatical boundaries (never split mid-word, never leave a subject pronoun like 'je'/'tu' dangling at the end of a line, keep each line concise ~4-12 words).\n"
-        "Return strict JSON: {\"score\": int, \"summary\": str, \"fixes\": [{\"i\": int, \"t\": str}], \"line_starts\": [int]}.\n\n"
-        f"notes={json.dumps(sample, ensure_ascii=False)}"
-    )
 
     gemini_url = f"{GEMINI_API_BASE}/{settings.gemini_model}:generateContent"
-    parsed: dict[str, Any] | None = None
-    last_err: Exception | None = None
-    for attempt in range(3):
-        try:
-            resp = httpx.post(
-                gemini_url,
-                headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
-                },
-                timeout=60.0,
-            )
-            if resp.status_code in {429, 500, 502, 503, 504}:
-                last_err = RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
+    chunk_size = 500
+    all_fixes: list[dict[str, Any]] = []
+    all_line_starts: list[int] = []
+    scores: list[int] = []
+    summary = ""
+
+    for chunk_offset in range(0, len(indexed_notes), chunk_size):
+        chunk = indexed_notes[chunk_offset : chunk_offset + chunk_size]
+        sample = [{"i": chunk_offset + pos, "t": text} for pos, (_, _, text) in enumerate(chunk)]
+        part_info = (
+            f" (notes {chunk_offset}..{chunk_offset + len(chunk) - 1} of {len(indexed_notes)})"
+            if len(indexed_notes) > chunk_size
+            else ""
+        )
+        prompt = (
+            f"You are reviewing an UltraStar karaoke .txt file for '{artist} - {title}'{part_info}.\n"
+            f"{ref_block}"
+            "Each item in `notes` has an index `i` and syllable/word text `t` (note: leading or trailing spaces in `t` mark word boundaries in UltraStar and MUST be preserved).\n"
+            "1) Rate the FINAL post-fix lyric quality from 1 to 10 (assuming your fixes and line_starts below are applied; give 9-10 if lyrics match the official reference cleanly, lower if passages are missing or garbled).\n"
+            "2) Provide a short 1-sentence summary in French.\n"
+            "3) List fixes in `fixes` as {\"i\": int, \"t\": str}:\n"
+            "   - Fix spelling/transcription/proper-noun errors (keep original leading/trailing whitespace).\n"
+            "   - Fix MISSING SPACES between separate words: if `notes[i].t` has no trailing space AND `notes[i+1].t` has no leading space and they are distinct words (not syllables of one word), add a leading space to `notes[i+1].t` (e.g. {\"i\": i+1, \"t\": \" marcher \"}).\n"
+            "   - Remove EXTRA/DUPLICATE/HALLUCINATED words not in the official lyrics (e.g. repeated 'de de', stray filler words) by setting {\"i\": int, \"t\": \"\"}.\n"
+            "4) List `line_starts`: sorted note indices `i` (> 0) for EVERY new karaoke line so phrases match the official lyric lines / natural grammatical boundaries (never split mid-word, never leave a subject pronoun like 'je'/'tu' dangling at the end of a line, keep each line concise ~4-12 words).\n"
+            "Return strict JSON: {\"score\": int, \"summary\": str, \"fixes\": [{\"i\": int, \"t\": str}], \"line_starts\": [int]}.\n\n"
+            f"notes={json.dumps(sample, ensure_ascii=False)}"
+        )
+
+        parsed: dict[str, Any] | None = None
+        last_err: Exception | None = None
+        for attempt in range(3):
+            try:
+                resp = httpx.post(
+                    gemini_url,
+                    headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {"responseMimeType": "application/json", "temperature": 0.1},
+                    },
+                    timeout=60.0,
+                )
+                if resp.status_code in {429, 500, 502, 503, 504}:
+                    last_err = RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                if resp.status_code >= 400:
+                    raise RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
+                data = resp.json()
+                raw_text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
+                if raw_text.startswith("```"):
+                    raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
+                parsed = json.loads(raw_text)
+                break
+            except (httpx.TimeoutException, json.JSONDecodeError, KeyError, IndexError) as exc:
+                last_err = exc
                 time.sleep(2 * (attempt + 1))
-                continue
-            if resp.status_code >= 400:
-                raise RuntimeError(f"Gemini API HTTP {resp.status_code}: {resp.text[:300]}")
-            data = resp.json()
-            raw_text = data["candidates"][0]["content"]["parts"][0]["text"].strip()
-            if raw_text.startswith("```"):
-                raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text, flags=re.DOTALL).strip()
-            parsed = json.loads(raw_text)
-            break
-        except (httpx.TimeoutException, json.JSONDecodeError, KeyError, IndexError) as exc:
-            last_err = exc
-            time.sleep(2 * (attempt + 1))
-    if parsed is None:
-        raise RuntimeError(f"Gemini review failed: {last_err}")
+        if parsed is None:
+            raise RuntimeError(f"Gemini review failed: {last_err}")
+
+        chunk_score = parsed.get("score")
+        if isinstance(chunk_score, (int, float)):
+            scores.append(int(round(chunk_score)))
+        if not summary and parsed.get("summary"):
+            summary = str(parsed.get("summary"))
+        all_fixes.extend(parsed.get("fixes") or [])
+        all_line_starts.extend(parsed.get("line_starts") or [])
 
     applied = 0
     removed_positions: set[int] = set()
-    for fix in parsed.get("fixes") or []:
+    for fix in all_fixes:
         pos = fix.get("i")
         new_text = fix.get("t")
         if isinstance(pos, int) and isinstance(new_text, str) and 0 <= pos < len(indexed_notes):
@@ -216,7 +237,7 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
             lines[line_idx] = f"{prefix}{new_text}"
             applied += 1
 
-    breaks_updated = _apply_line_starts(lines, parsed.get("line_starts"), len(sample))
+    breaks_updated = _apply_line_starts(lines, sorted(set(all_line_starts)), len(indexed_notes))
 
     if removed_positions:
         cleaned_lines: list[str] = []
@@ -246,13 +267,22 @@ def review_song_lyrics(folder: Path, title: str = "", artist: str = "") -> dict[
         else:
             split_long_phrases(txt_path)
 
-    result = {
+    final_score = int(round(sum(scores) / len(scores))) if scores else None
+    result: dict[str, Any] = {
         "skipped": False,
-        "score": parsed.get("score"),
-        "summary": parsed.get("summary", ""),
+        "score": final_score,
+        "summary": summary,
         "fixes_applied": applied,
         "line_breaks_updated": breaks_updated,
         "used_reference_lyrics": bool(ref_lyrics),
     }
-    (folder / "review.json").write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    review_path = folder / "review.json"
+    if review_path.is_file():
+        try:
+            existing = json.loads(review_path.read_text(encoding="utf-8"))
+            if isinstance(existing, dict) and existing.get("alignment_mode"):
+                result["alignment_mode"] = existing["alignment_mode"]
+        except Exception:
+            pass
+    review_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     return result

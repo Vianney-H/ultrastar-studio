@@ -18,5 +18,11 @@ class SongProcessor(ABC):
         youtube_url: str,
         output_dir: Path,
         on_progress: ProgressCallback,
+        title: str = "",
+        artist: str = "",
+        local_input_path: Path | None = None,
+        disable_separation: bool = False,
+        language_hint: str | None = None,
+        ref_json_path: Path | None = None,
     ) -> None:
         """Generate an UltraStar song package inside output_dir."""
